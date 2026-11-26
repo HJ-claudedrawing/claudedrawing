@@ -48,6 +48,9 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.baseline(...)`, `D.chain(...)` | 방식을 직접 고를 때 |
 | `D.hole_call(v, circle, at, n, dia, thru=True, depth=None, cbore=(d, dp), csk=(d, ang), pcd=(PCD, 피치각), both_sides=False)` | `8x Ø4.5 관통` / `4x Ø5 DP 10` / `⌴ Ø8 ↧ 4.4` / `P.C.D: Ø70, 120°` |
 | `D.radius_call(v, arc, at, n, r, below="포켓 DP 10")` | `4x R6` (+ 아래 줄) |
+| `D.fillet_call(v, "필렛3#2", at, n=4, below=None)` | FeatureManager 필렛의 한 곳(`survey.json` `fillet_features[].chains[].id`). 뷰에서 그 곳의 호가 끝으로 보이면 `4x R5` 반지름 치수, 아니면 그 곳의 모서리에 지시선 노트 |
+| `D.chamfer_call(v, "모따기1#1", at, n=3, text=None)` | 모따기 한 곳에 `3x C12` 지시선 노트. 거리가 다른 모따기는 `text=`로 |
+| `D.fedge(v, place_id)` / `D.fplace(place_id)` | 그 곳이 뷰에 보이는 모서리 `(kind, edge)` / survey의 (피처, 곳) |
 | `D.tap_call(v, circle, at, n, "M4", depth=8)` | `4x M4 탭 DP 8` (지시선 노트; 탭 규격은 사용자에게 받은 값) |
 | `D.lnote(v, edge, "text", at, "label")` | 모서리에 붙는 지시선 노트 |
 | `D.datum_tag(v, edge_or_dim, "A", at)` | 데이텀 기호. 면 데이텀 = 모서리, 축 데이텀 = Ø 치수(`dim()` 반환값) |

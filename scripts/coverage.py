@@ -11,7 +11,9 @@ Checks
     every hole centre must be connected to the datum through linear dimensions
     (a dimension symmetric about a connected position connects both ends; P.C.D callouts locate their holes)
  3. radii: every internal radius / outer round value appears in a radius dimension or a note
- 4. chamfers (features) appear as C-values in a note or dimension
+ 4. FeatureManager fillet and chamfer features, PER PLACE: each place (chain of faces, incl. pattern and
+    mirror copies) needs an R / C callout attached to it, an 'Nx' callout of the same shape, a general
+    note ('R0.5 이하', '지시하지 않은 모깎기 R3') or a waiver
  5. outer diameters (round parts) appear as a dimension value
 Anything not covered is listed with where it is in the model. Exit code 1 if something is missing.
 """
@@ -24,6 +26,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
+import geom
 import job as jobmod
 
 AXN = "xyz"
@@ -67,6 +70,137 @@ def _hole_n(text1):
     return int(m.group(1)) if m else 1
 
 
+def _part(t, k):
+    """dim text part k (1 prefix, 2 suffix, 3 above, 4 below); keys are strings after a JSON round trip"""
+    return t.get(k) or t.get(str(k)) or ""
+
+
+def _text(it):
+    t = it.get("text")
+    s = " ".join(str(_part(t, k)) for k in (1, 2, 3, 4)) if isinstance(t, dict) else str(t or "")
+    return s.replace("<MOD-DIAM>", "Ø").replace("<MOD-DEG>", "°")
+
+
+def _points(ent):
+    k = ent.get("kind")
+    if k in ("arc", "line", "curve") and ent.get("a") is not None:
+        return [ent["a"], ent["b"]]
+    if k == "vertex":
+        return [ent["p"]]
+    return []
+
+
+def _touches(ent, place):
+    """the annotation's attached model edge / vertex lies on one of the place's faces"""
+    pts = _points(ent)
+    return bool(pts) and any(all(geom.on_surface(p, s) for p in pts) for s in place["surfaces"])
+
+
+def _general_rules(items):
+    """free notes (no leader): 'R0.15 이하' covers r <= 0.15; '지시하지 않은 모깎기 R3' / '일반 R3' / '전체 R3' covers r = 3"""
+    le = {"R": [], "C": []}
+    eq = {"R": [], "C": []}
+    for it in items:
+        if it["type"] != "note" or it.get("entities"):
+            continue
+        for line in _text(it).splitlines():
+            for k in ("R", "C"):
+                le[k] += [float(x) for x in re.findall(r"%s\s*(\d+(?:\.\d+)?)\s*이하" % k, line)]
+                if re.search(r"지시\s*(하지\s*)?(않은|없는)|일반|전체|모든", line):
+                    eq[k] += [float(x) for x in re.findall(r"%s\s*(\d+(?:\.\d+)?)(?![\d.]|\s*이하)" % k, line)]
+    return le, eq
+
+
+def _quantities(it):
+    """'Nx' numbers in an annotation: (prefix / first-line number or 1, every Nx anywhere in the text)"""
+    t = it.get("text")
+    first = (_part(t, 1) if isinstance(t, dict) else _text(it).split("\n")[0]) or ""
+    return _hole_n(first), [int(x) for x in re.findall(r"(\d+)\s*[xX×]", _text(it))]
+
+
+def feature_places(feats, items, kind, waived, views=None):
+    """Every place (chain of faces) of every FeatureManager fillet / chamfer feature must be called out:
+      direct  - an R (fillet) / C or size (chamfer) annotation is attached to an edge of that place
+      count   - an 'Nx' annotation on a place covers N places of the same size, side and direction:
+                first the same feature, then places hidden behind it in that view, then the nearest
+      pattern - the annotation's 'Nx' equals the feature's pattern instances (places / seed places), e.g.
+                'R5 / 6x 포켓' on one pocket corner of a fillet patterned 6 times: all its places
+      general - a free note states the size generally ('R0.5 이하', '지시하지 않은 모깎기 R3')
+      waived  - waivers.json names the feature or the place id ('필렛3' / '필렛3#2')
+      missing - none of the above: the drawing does not show this fillet / chamfer there."""
+    views = views or {}
+    anns = [it for it in items if it["type"] in ("dim", "note") and it.get("entities")]
+    le, eq = _general_rules(items)
+    letter = "R" if kind == "fillet" else "C"
+
+    def sizes(f):
+        if kind == "fillet":
+            return [f["r"]] if f.get("r") else sorted({r for c in f["chains"] for r in c["r"]})
+        return [d["value"] for d in f["dims"] if not d.get("angle")]
+
+    def says(it, vals):
+        txt = _text(it)
+        if not vals:                                       # variable fillet: any R / C text
+            return bool(re.search(r"%s\s*\d" % letter, txt)) or (kind == "fillet" and it.get("dim_type") == 5)
+        for v in vals:
+            if it["type"] == "dim" and abs(it.get("value", -1) - v) < TOL and (kind == "chamfer" or it.get("dim_type") == 5):
+                return True
+            if re.search(r"%s\s*%s(?![\d.])" % (letter, re.escape(_num(v))), txt):
+                return True
+        return False
+
+    def desc(it):
+        return "%s '%s'" % (it["view"], (_text(it) or _num(it.get("value", 0))).strip().replace("\n", " / ")[:40])
+
+    out, direct = [], []
+    allp = []
+    for f in feats:
+        rec = {"feature": f["name"], "size": sizes(f), "suppressed": f.get("suppressed"), "places": []}
+        out.append(rec)
+        if f.get("suppressed"):
+            continue
+        vals = sizes(f)
+        for c in f["chains"]:
+            p = {"id": c["id"], "center": c["center"], "side": c["side"], "axes": c["axes"], "via": c["via"],
+                 "status": "missing", "by": None}
+            rec["places"].append(p)
+            allp.append((p, c, vals, f))
+            for it in anns:
+                if says(it, vals) and any(_touches(e, c) for e in it["entities"]):
+                    p["status"], p["by"] = "direct", desc(it)
+                    direct.append((p, c, vals, f, it))
+                    break
+    for p0, c0, vals0, f0, it in direct:
+        n, ns = _quantities(it)
+        seeds = sum(1 for c in f0["chains"] if c["via"] == [f0["name"]])
+        total = len(f0["chains"])
+        if seeds and total > seeds and any(k * seeds == total for k in ns):     # 'Nx' = pattern instances
+            for p, c, vals, f in allp:
+                if f is f0 and p["status"] == "missing":
+                    p["status"], p["by"] = "pattern", "%s (%d instances x %d)" % (desc(it), total // seeds, seeds)
+            continue
+        if n <= 1:
+            continue
+        look = np.array(views.get(it["view"], {}).get("R") or np.eye(3))[:, 2]
+        same = [(p, c, f) for p, c, vals, f in allp if p["status"] == "missing" and c["side"] == c0["side"] and c["axes"] == c0["axes"]
+                and any(abs(a - b) < TOL for a in vals for b in vals0)]
+
+        def order(pcf):
+            d = np.array(pcf[1]["center"]) - np.array(c0["center"])
+            return (pcf[2] is not f0, round(float(np.linalg.norm(d - np.dot(d, look) * look)), 1), float(np.linalg.norm(d)))
+        same.sort(key=order)
+        for p, c, f in same[:n - 1]:
+            p["status"], p["by"] = "count", "%s (%dx)" % (desc(it), n)
+    for p, c, vals, f in allp:
+        if p["status"] != "missing":
+            continue
+        if vals and all(any(v <= x + 1e-9 for x in le[letter]) or any(abs(v - x) < TOL for x in eq[letter]) for v in vals):
+            p["status"], p["by"] = "general", "주석 (%s%s)" % (letter, "/".join(_num(v) for v in vals))
+        elif p["id"] in waived or p["id"].split("#")[0] in waived:
+            p["status"], p["by"] = "waived", waived.get(p["id"]) or waived.get(p["id"].split("#")[0])
+    return out
+
+
 def check(S, I, waivers=(), prefs=None):
     prefs = prefs or {}
     views = {v["name"]: v for v in I["views"]}
@@ -76,16 +210,16 @@ def check(S, I, waivers=(), prefs=None):
                        for it in I["items"])
     alltext = alltext.replace("<MOD-DIAM>", "Ø").replace("<MOD-DEG>", "°")
     waived = {w["what"]: w.get("reason", "") for w in waivers}
-    report = {"holes": [], "positions": {}, "radii": [], "chamfers": [], "diameters": [], "waived": [], "notes": []}
+    report = {"holes": [], "positions": {}, "radii": [], "fillets": [], "chamfers": [], "diameters": [], "waived": [], "notes": []}
     missing = 0
 
     # ---------------------------------------------------------------- 1. hole sets
     callouts = []
     for d in dims:
-        if d.get("dim_type") != 6 and not (d["text"].get(1) or "").count("<MOD-DIAM>"):
+        if d.get("dim_type") != 6 and not _part(d["text"], 1).count("<MOD-DIAM>"):
             continue
         arc = next((e for e in d["entities"] if e.get("kind") == "arc"), None)
-        callouts.append({"d": d, "arc": arc, "n": _hole_n(d["text"].get(1)), "dia": d["value"]})
+        callouts.append({"d": d, "arc": arc, "n": _hole_n(_part(d["text"], 1)), "dia": d["value"]})
     pcd_sets = set()
     for si, hs in enumerate(S["hole_sets"]):
         g = hs["sig"]
@@ -109,7 +243,7 @@ def check(S, I, waivers=(), prefs=None):
             problems.append("callout quantity %d, part has %d" % (n_called, hs["count"]))
         for c in mine:
             t = c["d"]["text"]
-            full = " ".join(str(t.get(k) or "") for k in (1, 2, 3, 4))
+            full = " ".join(str(_part(t, k)) for k in (1, 2, 3, 4))
             if g["thru"] and prefs.get("word_thru", "관통") not in full:
                 problems.append("'%s' missing (thru hole)" % prefs.get("word_thru", "관통"))
             if not g["thru"] and g.get("depth") and ("DP" not in full or _num(g["depth"]) not in full):
@@ -263,12 +397,11 @@ def check(S, I, waivers=(), prefs=None):
         report["radii"].append({"r": r, "faces": cnt, "ok": bool(ok)})
         missing += not ok
 
-    # ---------------------------------------------------------------- 4. chamfers
-    for f in S.get("chamfer_features", []):
-        ds = [x["value"] for x in f["dims"] if not x.get("angle")]
-        ok = any(re.search(r"C\s*%s(?![\d.])" % re.escape(_num(v)), alltext) for v in ds) or f["name"] in waived
-        report["chamfers"].append({"feature": f["name"], "dims": ds, "ok": bool(ok)})
-        missing += not ok
+    # ---------------------------------------------------------------- 4. FeatureManager fillets / chamfers, per place
+    for kind in ("fillet", "chamfer"):
+        res = feature_places(S.get(kind + "_features", []), I["items"], kind, waived, views)
+        report[kind + "s"] = res
+        missing += sum(c["status"] == "missing" for f in res for c in f["places"])
 
     # ---------------------------------------------------------------- 5. outer diameters
     for r in S["rounds"]:
@@ -295,8 +428,21 @@ def text_report(R):
                                                            "all connected" if not p["missing"] else "NOT LOCATED: " + "; ".join(p["missing"])))
     for r in R["radii"]:
         L.append("  [%s] R%s (%d faces)" % ("OK" if r["ok"] else "!!", _num(r["r"]), r["faces"]))
-    for c in R["chamfers"]:
-        L.append("  [%s] chamfer %s %s" % ("OK" if c["ok"] else "!!", c["feature"], c["dims"]))
+    for kind in ("fillets", "chamfers"):
+        for f in R.get(kind, []):
+            if f.get("suppressed"):
+                L.append("  [--] %s %s suppressed" % (kind[:-1], f["feature"]))
+                continue
+            miss = [p for p in f["places"] if p["status"] == "missing"]
+            cnt = {}
+            for p in f["places"]:
+                cnt[p["status"]] = cnt.get(p["status"], 0) + 1
+            L.append("  [%s] %s %s %s: %d places %s" % ("OK" if not miss else "!!", kind[:-1], f["feature"],
+                                                       "/".join(_num(v) for v in f["size"]) or "?", len(f["places"]), cnt))
+            for p in f["places"]:
+                L.append("        %-12s %-8s %-8s at %s%s" % (p["id"], p["status"].upper() if p["status"] == "missing" else p["status"],
+                                                          p["side"], p["center"], "  <- " + str(p["by"]) if p["by"] else
+                                                          "  (no callout attached to this place)"))
     for d in R["diameters"]:
         L.append("  [%s] Ø%s" % ("OK" if d["ok"] else "!!", _num(d["dia"])))
     for w in R["waived"]:

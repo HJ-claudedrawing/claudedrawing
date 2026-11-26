@@ -31,7 +31,24 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
   - 축마다의 평면 위치
   - 파트 분류(cylindrical / prismatic / mixed)
   - 데이텀 후보
+  - **FILLET / CHAMFER FEATURES**: FeatureManager 트리의 필렛·모따기 피처와 그 위치 목록
 - 렌더 PNG(`model_*.png`)를 직접 보고 형상을 이해한다.
+
+**필렛·모따기는 FeatureManager 기준으로 빠짐없이 넣는다** (사용자 지시 2026-11-26).
+- `survey.py`는 면마다 그 면을 만든 피처(`IFace2.GetFeature`)를 읽는다. 패턴·대칭 복사로 생긴 사본은 원본 면과 맞춰 같은 피처로 묶는다.
+- 서로 붙은 면끼리는 한 "곳"으로 묶는다. 예: 포켓 모서리 하나, 이어진 모서리 한 줄. 곳마다 `필렛3#2` 같은 id와 위치(중심, 상자, 축 방향)가 붙는다.
+- **모든 곳이 도면에서 보여야 한다.** 빌드 스크립트를 쓰기 전에 곳마다 다음 넷을 정한다.
+  1. 어느 뷰에서 끝이 보이는지(축과 시선이 평행한 뷰). 없으면 단면이나 상세도를 추가한다.
+  2. 어디에 다는지: `D.fillet_call(view, "필렛3#2", at, n=4)`, `D.chamfer_call(view, "모따기1#1", at, n=3)`. 끝이 보이는 호가 있으면 R 치수로, 없으면 그 곳의 모서리에 지시선 주기로 단다.
+  3. 같은 크기·방향의 곳을 `Nx`로 묶는다. 패턴 피처는 `R5 / 6x 포켓`처럼 인스턴스 수로 써도 된다.
+  4. 작은 R을 일반 주석(`모깎기 R0.15 이하`, `지시하지 않은 모깎기 R3`)으로 처리할지 여부
+- 누락 검사(`coverage.py` 4번)가 곳 단위로 대조한다. 판정은 다음 넷 중 하나다.
+  - `direct`: 그 곳의 모서리에 붙은 R/C 주기가 있다.
+  - `count`: 같은 피처, 뷰에서 뒤에 겹친 곳, 가까운 곳 순으로 `Nx` 개수만큼 인정한다.
+  - `pattern`: 주기의 `Nx`가 그 피처의 패턴 인스턴스 수와 같다.
+  - `general`: 일반 주석이 그 크기를 덮는다.
+
+  하나도 해당하지 않으면 `MISSING`과 모델 좌표가 나온다. "R5라는 값이 도면 어딘가에 있다"만으로는 통과하지 않는다.
 - 피처 치수와 스케치 선분(`survey.json`의 `features`, `sketches`)은 설계 의도를 보여 준다. 예: 모델의 32.6이 P.C.D 반지름인지 판단하는 데 쓴다.
 
 **데이텀과 치수 방식**은 `references/datum-strategy.md`를 따른다.
@@ -53,7 +70,7 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
   - 이런 모서리에 R 주기를 달 때는 `D.lnote`로 단다.
 - 3각법으로 배치한다: 위 = 윗면, 오른쪽 = 우측면. 필요하면 단면(`up="+z"`)이나 상세도를 쓴다.
 - 치수는 `D.positions(...)`로 넣는다. 데이텀에서 시작하고, `dim_style`을 따른다.
-- 크기는 `D.dim`, 구멍은 `D.hole_call`, R은 `D.radius_call`, 탭은 `D.tap_call`, 데이텀은 `D.datum_tag`으로 넣는다.
+- 크기는 `D.dim`, 구멍은 `D.hole_call`, 스케치 R은 `D.radius_call`, **필렛·모따기 피처는 `D.fillet_call` / `D.chamfer_call`**(곳 id로 지정), 탭은 `D.tap_call`, 데이텀은 `D.datum_tag`으로 넣는다.
 - 주기 형식은 `references/callouts.md`와 선호 설정을 따른다.
 - 표제란은 `D.title({...}, scale="1:1")`로 채운다. 파트가 아니라 도면 속성에 쓴다.
 - 주석 블록은 `D.notes([...])`, 저장은 `D.save()`로 한다.
@@ -72,7 +89,7 @@ python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 �
 |---|---|
 | dimension MISMATCH / lookup failures | 모서리 찾기(`L`, `A`, `circle`) 조건이나 `expect` 값을 고친다 |
 | layout issues | `<work>/issues.png`(빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상 |
-| coverage missing | 빠진 치수·주기를 넣는다. 주석으로 대신했다면 `<work>/waivers.json`에 이유를 적는다 |
+| coverage missing | 빠진 치수·주기를 넣는다. 필렛·모따기 `MISSING 필렛5#3 at [...]`이면 그 곳이 끝에서 보이는 뷰에 `D.fillet_call`을 단다. 주석으로 대신했다면 `<work>/waivers.json`에 이유를 적는다(`{"what": "필렛5#3", ...}` 또는 피처 이름) |
 
 - CNC 검사 결과는 실패가 아니다. 사용자에게 알릴 내용이다. PDF에 빨간 원 주석(CNC-1 …)으로 들어간다.
 - 판단 기준은 `references/cnc-rules.md`에 있다. 최소 공구 R과 깊이 비율은 선호 설정에서 읽는다.
@@ -88,7 +105,7 @@ python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 �
 1. 파일 경로(SLDDRW, PDF)
 2. 뷰 구성과 데이텀
 3. 치수 수와 MISMATCH 0
-4. 누락 검사 결과(예외로 둔 항목 포함)
+4. 누락 검사 결과(예외로 둔 항목 포함). 필렛·모따기 피처마다 몇 곳이고 어떻게 표시했는지 포함
 5. CNC 빨간 원 목록
 6. 비워 둔 칸(도번, 수량, 후처리 등)
 7. 모델 값이 의심스러운 곳. 예: P.C.D가 반지름 값처럼 보이는 경우

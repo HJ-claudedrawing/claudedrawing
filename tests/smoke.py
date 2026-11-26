@@ -7,7 +7,8 @@ cache), like a first install. Outputs go to %TEMP%/claudedrawing/smoke_out; the 
 parts and SolidWorks session are not touched.
 Checks: demo parts match their spec volume; bracket and flange drawings build with 0 MISMATCH,
 0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners;
-a simulated PDF markup changes only the marked callout in v2.
+the bracket's fillet feature is found at both places, and removing its callout makes coverage
+report both places missing; a simulated PDF markup changes only the marked callout in v2.
 """
 import json
 import os
@@ -64,6 +65,16 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     if part == "demo_bracket":
         kinds = [i["kind"] for i in rep["cnc"]["issues"]]
         check("bracket CNC finds 4 sharp + 4 small R", kinds.count("sharp_corner") == 4 and kinds.count("small_radius") == 4, str(kinds))
+        places = [p for f in rep["coverage"].get("fillets", []) for p in f["places"]]
+        check("bracket fillet feature: 2 places, all called out", len(places) == 2 and all(p["status"] != "missing" for p in places),
+              str([(p["id"], p["status"]) for p in places]))
+        # mutation: without the 2x R5 callout both fillet places must be reported missing
+        import coverage as covmod
+        S_ = json.load(open(os.path.join(work, "survey.json"), encoding="utf-8"))
+        I_ = json.load(open(os.path.join(work, "inventory.json"), encoding="utf-8"))
+        I_["items"] = [i for i in I_["items"] if not (i["type"] == "dim" and i.get("dim_type") == 5 and abs(i["value"] - 5) < 0.01)]
+        miss = [p["id"] for f in covmod.check(S_, I_, [], {})["fillets"] for p in f["places"] if p["status"] == "missing"]
+        check("coverage catches a removed fillet callout", len(miss) == 2, str(miss))
         bracket_work, bracket_pdf = work, rep["pdf"]
     else:
         check("flange CNC clean", not rep["cnc"]["issues"])

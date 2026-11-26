@@ -26,6 +26,7 @@ import numpy as np
 import pythoncom
 from win32com.client import VARIANT
 from swconn import G, E, EDV, bref, ob, dvec, get_sw, quiet_dims, open_readonly, activate, save_as, close, close_drawings
+import geom
 import job as jobmod
 import template as tplmod
 
@@ -523,6 +524,132 @@ class Drawing:
         return self.dim(v, e, None, at, label or "%dx R%s" % (n, _num(r)), "rad", r, prefix=pre, below=below,
                         covers=covers or ["R%s" % _num(r)])
 
+    # ------------------------------------------------------------------ FeatureManager fillets / chamfers
+    def survey(self):
+        if getattr(self, "_S", None) is None:
+            self._S = json.load(open(os.path.join(self.job["work"], "survey.json"), encoding="utf-8"))
+        return self._S
+
+    def fplace(self, pid):
+        """(feature, place) of a fillet / chamfer place in survey.json by id, e.g. '필렛3#2'"""
+        for key in ("fillet_features", "chamfer_features"):
+            for f in self.survey().get(key, []):
+                for c in f["chains"]:
+                    if c["id"] == pid:
+                        return f, c
+        raise KeyError("no fillet / chamfer place %s in survey.json" % pid)
+
+    def fedge(self, v, pid, quiet=False):
+        """a visible edge of that place in view v: ('arc', edge) when its arc of the fillet radius is seen
+        end-on (radius dimension possible), else ('line'|'crv'|'arc', edge) for a leader note, else (None, None)"""
+        f, c = self.fplace(pid)
+        r = f.get("r") or (c["r"][0] if c.get("r") else None)
+        arcs, rest = [], []
+        for x in self.edges(v):
+            pts = [x[4], x[5]] if x[0] == "arc" else [x[2], x[3]]
+            if not any(all(geom.on_surface(p, s) for p in pts) for s in c["surfaces"]):
+                continue
+            (arcs if x[0] == "arc" and r and nr(x[3], r, 0.01) else rest).append(x)
+        if arcs:
+            self._fx = arcs[0]
+            return "arc", arcs[0][1]
+        if rest:
+            self._fx = rest[0]
+            return rest[0][0], rest[0][1]
+        if not quiet:
+            self.log("  !! no visible edge of %s in %s" % (pid, G(v, "Name")))
+        return None, None
+
+    def where(self, views, kinds=("fillet_features", "chamfer_features")):
+        """for every fillet / chamfer place: in which of `views` ({name: view}) it shows an edge, e.g.
+        {'필렛3#2': {'T': 'arc', 'F': 'line'}}; logged so the build script can pick a view per place"""
+        out = {}
+        for key in kinds:
+            for f in self.survey().get(key, []):
+                for c in f["chains"]:
+                    seen = {}
+                    for nm, v in views.items():
+                        k, e = self.fedge(v, c["id"], quiet=True)
+                        if e is not None:
+                            seen[nm] = k
+                    out[c["id"]] = seen
+                    self.log("  WHERE %-12s %-8s %s" % (c["id"], c["side"], seen or "NOT VISIBLE in any view: add a section / detail"))
+        return out
+
+    def _at_on_arc(self, v, x, at, place):
+        """is the text point `at` (sheet) inside the arc's sweep as seen from its centre? If not, a radius
+        dimension would draw an arc extension (a stray half circle), so a leader note reads better."""
+        c, r, a, b = np.array(x[2]), float(x[3]), np.array(x[4]), np.array(x[5])
+        if np.linalg.norm(a - b) < 1e-3:
+            return True                                    # full circle
+        u = (a - c) + (b - c)
+        if np.linalg.norm(u) < 1e-6:
+            u = np.cross(np.array(x[6]), a - c)
+        u = u / np.linalg.norm(u)
+        box = np.array(place["box"], float)
+        inb = lambda p: all(box[i] - 0.2 <= p[i] <= box[3 + i] + 0.2 for i in range(3))
+        m = c + r * u if inb(c + r * u) or not inb(c - r * u) else c - r * u     # mid point of the arc
+        cs, ms, as_ = (np.array(self.S(v, p), float) for p in (c, m, a))
+        ang = lambda p, q: math.degrees(math.acos(np.clip(np.dot(p, q) / (np.linalg.norm(p) * np.linalg.norm(q) + 1e-12), -1, 1)))
+        return ang(np.array(at, float) - cs, ms - cs) <= ang(as_ - cs, ms - cs) + 2
+
+    @staticmethod
+    def edge_mid(e):
+        """model mm point in the middle of an edge (by curve parameter), for a leader pick point"""
+        try:
+            Ed = E(e, "IEdge")
+            cp = list(Ed.GetCurveParams2())
+            p = E(Ed.GetCurve(), "ICurve").Evaluate2((cp[6] + cp[7]) / 2, 0)
+            return np.array(p[:3]) * 1000
+        except Exception:
+            return None
+
+    def select_at(self, v, e, p):
+        """select edge e by clicking it at model point p, so the leader made next starts there (and stays
+        attached; moving the tip afterwards detaches it). Falls back to a plain selection."""
+        G(self.d, "ClearSelection2", True)
+        if p is not None:
+            s = self.S(v, p)
+            try:
+                if self.EXT.SelectByID2("", "EDGE", s[0] / 1000, s[1] / 1000, 0, False, 0, EDV(), 0):
+                    obj = G(G(self.d, "SelectionManager"), "GetSelectedObject6", 1, -1)
+                    same = np.allclose(np.array(E(obj, "IEdge").GetCurveParams2()[:6]),
+                                       np.array(E(e, "IEdge").GetCurveParams2()[:6]), atol=1e-7)
+                    if same:
+                        return True
+            except Exception:
+                pass
+            G(self.d, "ClearSelection2", True)
+        return self.select(v, e, False)
+
+    def fillet_call(self, v, pid, at, n=1, below=None, label=None, leader=False):
+        """'Nx R3' on a FeatureManager fillet place: a radius dimension on its arc when the view sees it
+        end-on and `at` is within the arc's sweep, otherwise (or leader=True) a leader note on one of its
+        edges. Coverage counts it for that place (+ n-1 alike)."""
+        f, c = self.fplace(pid)
+        kind, e = self.fedge(v, pid)
+        if e is None:
+            return None
+        r = f.get("r") or c["r"][0]
+        if kind == "arc" and not leader and not self._at_on_arc(v, self._fx, at, c):
+            self.log("  note: %s text is outside the arc's sweep -> leader note (no arc extension)" % pid)
+            kind = "leader"
+        if kind == "arc" and not leader:
+            return self.radius_call(v, e, at, n, r, below=below, label=label or "%s %dx R%s" % (pid, n, _num(r)))
+        txt = "%sR%s" % (self._q(n), _num(r)) + ("\n" + below if below else "")
+        return self.lnote(v, e, txt, at, label or "%s %dx R%s" % (pid, n, _num(r)), covers=["R%s" % _num(r)],
+                          pick=self.edge_mid(e))
+
+    def chamfer_call(self, v, pid, at, n=1, text=None, label=None):
+        """'Nx C2' leader note on a FeatureManager chamfer place (text= for unequal or angled chamfers)"""
+        f, c = self.fplace(pid)
+        kind, e = self.fedge(v, pid)
+        if e is None:
+            return None
+        d = [x["value"] for x in f["dims"] if not x.get("angle")]
+        txt = text or "%sC%s" % (self._q(n), _num(d[0]))
+        return self.lnote(v, e, txt, at, label or "%s %s" % (pid, txt.splitlines()[0]), pick=self.edge_mid(e))
+
     def tap_call(self, v, e, at, n, size, depth=None, label=None):
         """'4x M4 탭 DP 8' as a leader note (the model has no thread data; the size comes from the user)"""
         tap = self.prefs.get("word_tap", "탭")
@@ -530,12 +657,17 @@ class Drawing:
         txt = "%s%s %s %s" % (self._q(n), size, tap, (dp + _num(depth)) if depth else self.prefs.get("word_thru", "관통"))
         return self.lnote(v, e, txt, at, label or txt)
 
-    def lnote(self, v, e, text, at, label, covers=None):
+    def lnote(self, v, e, text, at, label, covers=None, pick=None):
+        """leader note attached to edge e; pick = model mm point on e where the arrow should land
+        (e.g. D.edge_mid(e)); default: where SolidWorks puts it, which can be an end of a long edge"""
         G(self.d, "ClearSelection2", True)
         if e is None:
             self.log("  NOTE", label, "missing entity")
             return None
-        self.select(v, e, False)
+        if pick is not None and not isinstance(e, SK):
+            self.select_at(v, e, pick)
+        else:
+            self.select(v, e, False)
         n = G(self.d, "InsertNote", text)
         if n is None:
             self.log("  NOTE", label, "failed")

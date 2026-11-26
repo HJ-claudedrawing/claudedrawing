@@ -6,7 +6,8 @@ Writes <work>/survey.json and prints a summary:
   meta (material, mass, bbox, properties), features + their dimensions (design intent),
   sketch segments in model mm, hole sets (thru/blind/counterbore/countersink, count, centres, P.C.D),
   internal radii (concave partial cylinders), outer rounds, plane positions per axis,
-  part class (cylindrical / prismatic / mixed) and a datum suggestion.
+  FeatureManager fillet / chamfer features with every place they occur (chains of faces, incl. pattern
+  and mirror copies), part class (cylindrical / prismatic / mixed) and a datum suggestion.
 The part is opened read-only in my own SolidWorks instance and never saved.
 """
 import json
@@ -365,6 +366,158 @@ def radii(faces, cyls):
     return internal, rounds
 
 
+# ----------------------------------------------------------------------------- FeatureManager fillets / chamfers
+def _is_fillet(tn):
+    return bool(tn) and "Fillet" in tn
+
+
+def _is_chamfer(tn):
+    return bool(tn) and "Chamfer" in tn
+
+
+def _is_pattern(tn):
+    return bool(tn) and ("Pattern" in tn or "Mirror" in tn)
+
+
+def face_owners(faces):
+    """the FeatureManager feature that made each face: {face index: (name, type)}"""
+    out = {}
+    for f in faces:
+        try:
+            ft = f["_F"].GetFeature()
+            out[f["i"]] = (G(ft, "Name"), G(ft, "GetTypeName2")) if ft is not None else (None, None)
+        except Exception:
+            out[f["i"]] = (None, None)
+    return out
+
+
+def _surface(f):
+    s = {"i": f["i"], "kind": f["kind"], "box": [round(float(x), 4) for x in f["box"]], "area": round(f["area"], 3)}
+    if f["kind"] in ("cyl", "torus", "cone"):
+        s.update(ax=np.round(f["ax"], 6).tolist(), org=np.round(f["org"], 4).tolist(), r=round(f["r"], 4))
+    if f["kind"] == "torus":
+        s["R"] = round(f["R"], 4)
+    if f["kind"] == "cone":
+        s["half_angle"] = round(f["half_angle"], 4)
+    if f["kind"] == "plane":
+        s.update(n=np.round(f["n"], 6).tolist(), p=np.round(f["p"], 4).tolist())
+    if f.get("concave") is not None:
+        s["concave"] = bool(f["concave"])
+    return s
+
+
+def _neighbours(faces, idx):
+    keymap = {fd["key"]: fd["i"] for fd in faces}
+    out = {}
+    for i in idx:
+        nb = set()
+        for e in (faces[i]["_F"].GetEdges() or []):
+            try:
+                for fc in E(e, "IEdge").GetTwoAdjacentFaces2() or []:
+                    if fc is not None:
+                        j = keymap.get(geom.face_key(E(fc, "IFace2")))
+                        if j is not None and j != i:
+                            nb.add(j)
+            except Exception:
+                pass
+        out[i] = nb
+    return out
+
+
+def _find_feat(feats, name):
+    for f in feats:
+        if f["name"] == name:
+            return f
+        for s in f.get("sub", []):
+            if s["name"] == name:
+                return s
+    return None
+
+
+def fillet_chamfer_features(faces, feats, owners):
+    """Fillet and chamfer features of the FeatureManager tree with WHERE they are.
+    Faces are assigned by the feature that made them; copies made by pattern / mirror features are matched
+    to the seed faces by surface type, radius and area. Faces of one feature that touch each other form a
+    'chain' (one filleted edge run = one place on the drawing). Every chain must be shown on the drawing."""
+    seeds, ftype = {}, {}
+    for i, (nm, tn) in owners.items():
+        if _is_fillet(tn) or _is_chamfer(tn):
+            seeds.setdefault(nm, []).append(i)
+            ftype[nm] = tn
+    groups = {nm: [(i, nm) for i in idx] for nm, idx in seeds.items()}
+    sig = lambda f: (f["kind"], round(f.get("r", 0) or 0, 3), round(f.get("R", 0) or 0, 3))
+    for i, (nm, tn) in owners.items():
+        if not _is_pattern(tn):
+            continue
+        f = faces[i]
+        if f["kind"] == "cyl" and f["full"]:
+            continue
+        if f["kind"] == "plane" and f["axis"] is not None:
+            continue
+        best = None
+        for snm, idx in seeds.items():
+            for j in idx:
+                g = faces[j]
+                if sig(g) != sig(f):
+                    continue
+                da = abs(g["area"] - f["area"]) / max(g["area"], 1e-9)
+                if best is None or da < best[0]:
+                    best = (da, snm)
+        if best and best[0] < (0.002 if f["kind"] == "plane" else 0.02):
+            groups[best[1]].append((i, nm))
+    out = {"fillet": [], "chamfer": []}
+    names = [f["name"] for f in feats] + [s["name"] for f in feats for s in f.get("sub", [])]
+    for nm in sorted(set(groups) | {n for n in names if _is_fillet((_find_feat(feats, n) or {}).get("type")) or
+                                    _is_chamfer((_find_feat(feats, n) or {}).get("type"))},
+                     key=lambda n: names.index(n) if n in names else 1e9):
+        fd = _find_feat(feats, nm) or {"name": nm, "type": ftype.get(nm), "dims": [], "suppressed": False}
+        members = groups.get(nm, [])
+        idx = [i for i, _ in members]
+        via = dict(members)
+        nb = _neighbours(faces, idx)
+        comp, seen = [], set()
+        for i in idx:                                      # connected pieces = chains
+            if i in seen:
+                continue
+            stack, cc = [i], []
+            seen.add(i)
+            while stack:
+                k = stack.pop()
+                cc.append(k)
+                for j in nb.get(k, ()):
+                    if j in via and j not in seen:
+                        seen.add(j)
+                        stack.append(j)
+            comp.append(sorted(cc))
+        lin = [d["value"] for d in fd.get("dims", []) if not d.get("angle")]
+        chains = []
+        for cc in comp:
+            F = [faces[i] for i in cc]
+            vv = [f["tv"] for f in F if len(f["tv"])]
+            box = np.array([f["box"] for f in F], float)
+            box = np.concatenate([box[:, :3].min(0), box[:, 3:].max(0)])
+            cen = np.concatenate(vv).mean(0) if vv else (box[:3] + box[3:]) / 2
+            conc = {f["concave"] for f in F if f.get("concave") is not None}
+            rs = sorted({round(f["r"], 3) for f in F if f["kind"] in ("cyl", "torus")})
+            axes = sorted({tuple((np.round(_canon(f["ax"]), 3) + 0.0).tolist()) for f in F if f["kind"] == "cyl"})
+            chains.append({"faces": cc, "center": np.round(cen, 3).tolist(), "box": np.round(box, 3).tolist(),
+                           "side": "inside" if conc == {True} else "outside" if conc == {False} else "mixed" if conc else "?",
+                           "r": rs, "axes": [list(a) for a in axes], "area": round(sum(f["area"] for f in F), 2),
+                           "via": sorted({via[i] for i in cc}), "surfaces": [_surface(f) for f in F]})
+        chains.sort(key=lambda c: tuple(np.round(c["center"], 1)))
+        for k, c in enumerate(chains, 1):
+            c["id"] = "%s#%d" % (nm, k)
+        kind = "chamfer" if _is_chamfer(fd.get("type")) else "fillet"
+        rec = {"name": nm, "type": fd.get("type"), "suppressed": bool(fd.get("suppressed")), "dims": fd.get("dims", []),
+               "n_faces": len(idx), "chains": chains}
+        if kind == "fillet":
+            rs = sorted({r for c in chains for r in c["r"]})
+            rec["r"] = lin[0] if lin else (rs[0] if len(rs) == 1 else None)
+            rec["variable"] = fd.get("type") == "VarFillet" or len(rs) > 1
+        out[kind].append(rec)
+    return out
+
+
 def hole_faces(faces, stacks):
     """planar faces that are hole bottoms / counterbore floors (described by the hole callout, not by a position dim)"""
     out = set()
@@ -532,8 +685,13 @@ def run(job, png=False):
     cls = classify(faces, cyls, list(bbox), planes)
     feats = features(md)
     skets = sketches(md)
-    chamfers = [f for f in feats if f["type"] in ("Chamfer",)]
-    fillets = [f for f in feats if f["type"] in ("Fillet", "VarFillet")]
+    owners = face_owners(faces)
+    fc = fillet_chamfer_features(faces, feats, owners)
+    chamfers, fillets = fc["chamfer"], fc["fillet"]
+    for r in internal:                                     # which feature made each radius (fillet vs sketch arc)
+        r["features"] = sorted({owners.get(i, (None,))[0] or "?" for i in r["faces"]})
+    for r in rounds:
+        r["feature"] = owners.get(r["face"], (None,))[0]
     others = [{"face": f["i"], "kind": f["kind"], "area": round(f["area"], 2), "box": f["box"]}
               for f in faces if f["kind"] in ("cone", "other") or (f["kind"] == "plane" and f["axis"] is None)]
     S = {"meta": meta, "class": cls, "hole_sets": hsets, "internal_radii": internal, "rounds": rounds, "planes": planes,
@@ -555,6 +713,10 @@ def run(job, png=False):
     path = os.path.join(job["work"], "survey.json")
     json.dump(S, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return S, path
+
+
+def _n(x):
+    return ("%.3f" % float(x)).rstrip("0").rstrip(".")
 
 
 def summary(S):
@@ -584,7 +746,8 @@ def summary(S):
     rs = {}
     for r in S["internal_radii"]:
         rs.setdefault(r["r"], []).append(r)
-    L.append("INTERNAL RADII: " + ", ".join("R%g x%d" % (r, len(v)) for r, v in sorted(rs.items())))
+    L.append("INTERNAL RADII: " + ", ".join("R%g x%d %s" % (r, len(v), sorted({n for x in v for n in x.get("features", [])}))
+                                             for r, v in sorted(rs.items())))
     ro = {}
     for r in S["rounds"]:
         ro.setdefault((r["r"], r.get("full")), []).append(r)
@@ -593,8 +756,20 @@ def summary(S):
         L.append("PLANES ⊥%s at %s" % (a, [p["pos"] for p in S["planes"][a]]))
     if S["planes"]["oblique"]:
         L.append("OBLIQUE PLANES %d" % len(S["planes"]["oblique"]))
-    if S["chamfer_features"]:
-        L.append("CHAMFER FEATURES %s" % [(f["name"], f["dims"]) for f in S["chamfer_features"]])
+    for title, key in (("FILLET", "fillet_features"), ("CHAMFER", "chamfer_features")):
+        fs = S.get(key) or []
+        if not fs:
+            continue
+        L.append("%s FEATURES (FeatureManager, %d features, %d places: each place must be called out on the drawing)" % (
+            title, len(fs), sum(len(f["chains"]) for f in fs)))
+        for f in fs:
+            val = ("R%s" % _n(f["r"]) if f.get("r") else "R variable") if title == "FILLET" else \
+                " / ".join(("%s°" if d.get("angle") else "%s") % _n(d["value"]) for d in f["dims"])
+            L.append("  %s %s  %d places%s" % (f["name"], val, len(f["chains"]), "  (SUPPRESSED)" if f["suppressed"] else ""))
+            for c in f["chains"]:
+                L.append("      %-10s %-7s at %s  box %s  axis %s%s" % (
+                    c["id"], c["side"], c["center"], c["box"], c["axes"] or "-",
+                    "  via " + ",".join(v for v in c["via"] if v != f["name"]) if c["via"] != [f["name"]] else ""))
     L.append("FEATURES " + ", ".join("%s(%s)" % (f["name"], f["type"]) for f in S["features"]))
     return "\n".join(L)
 

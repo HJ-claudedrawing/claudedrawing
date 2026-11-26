@@ -131,6 +131,33 @@ def read_faces(body):
     return out
 
 
+def on_surface(p, s, tol=0.03, box_tol=0.1):
+    """Is model point p (mm) on the face record s and inside its box?  s: a face dict, or the plain
+    'surfaces' entries survey.json keeps for fillet / chamfer faces (kind, box, r, ax, org, R, n, p, half_angle)."""
+    p = np.asarray(p, float)
+    b = s["box"]
+    if any(p[i] < b[i] - box_tol or p[i] > b[3 + i] + box_tol for i in range(3)):
+        return False
+    k = s["kind"]
+    if k == "cyl":
+        ax, d = np.asarray(s["ax"], float), p - np.asarray(s["org"], float)
+        return abs(np.linalg.norm(d - np.dot(d, ax) * ax) - s["r"]) < tol
+    if k == "torus":
+        ax, d = np.asarray(s["ax"], float), p - np.asarray(s["org"], float)
+        h = float(np.dot(d, ax))
+        rho = float(np.linalg.norm(d - h * ax))
+        return abs(math.hypot(rho - s["R"], h) - s["r"]) < tol
+    if k == "plane":
+        return abs(float(np.dot(p - np.asarray(s["p"], float), np.asarray(s["n"], float)))) < tol
+    if k == "cone":
+        ax, d = np.asarray(s["ax"], float), p - np.asarray(s["org"], float)
+        h = float(np.dot(d, ax))
+        rho = float(np.linalg.norm(d - h * ax))
+        a = math.radians(s["half_angle"])
+        return min(abs(rho - (s["r"] + h * math.tan(a))), abs(rho - (s["r"] - h * math.tan(a)))) * math.cos(a) < tol
+    return True                                          # other surfaces (variable fillets): the box decides
+
+
 def read_edges(body, faces):
     """edges with adjacency (face indices) and convexity for line edges between two planes."""
     keymap = {fd["key"]: fd["i"] for fd in faces}
