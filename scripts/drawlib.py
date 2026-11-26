@@ -1,0 +1,794 @@
+"""Drawing builder used by the per-part build script that Claude writes.
+
+    from drawlib import Drawing
+    D = Drawing(job)                                   # opens the part read-only, picks the template
+    F = D.base_view(sheet_x="+x", sheet_y="+z", at=(150, 150), scale=1)
+    T = D.projected(F, at=(150, 230))                  # third-angle: above = top view
+    e = D.L(F, "x", 0, "z", 10)                        # model edge: x = 0, spanning >= 10 along z
+    D.dim(F, e1, e2, (x, y), "overall 120", "h", expect=120)
+    D.hole_call(T, D.circle(T, 3.3, (8, 72, 30)), (x, y), n=4, dia=6.6)
+    D.title({"도명": "...", "재질": "AL6061-T6"}, scale="1:1")
+    D.notes([...]); D.save()
+
+All model coordinates are part mm; all sheet coordinates are sheet mm (x right, y up).
+Every dimension is checked against `expect` and logged; the log must show 0 MISMATCH.
+Every annotation is recorded (view, kind, value, attached model geometry) for coverage.py.
+"""
+import json
+import math
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import numpy as np
+import pythoncom
+from win32com.client import VARIANT
+from swconn import G, E, EDV, bref, ob, dvec, get_sw, quiet_dims, open_readonly, activate, save_as, close, close_drawings
+import job as jobmod
+import template as tplmod
+
+VIEW_NAMES = {1: ["*정면", "*Front"], 2: ["*후면", "*Back"], 3: ["*좌측면", "*Left"], 4: ["*우측면", "*Right"],
+              5: ["*윗면", "*Top"], 6: ["*아랫면", "*Bottom"], 7: ["*등각 보기", "*Isometric"],
+              8: ["*트리메트릭", "*Trimetric"], 9: ["*디메트릭", "*Dimetric"]}
+AX = {"x": 0, "y": 1, "z": 2}
+HOLE, SPOT, SINK, DEP, DEG = "<MOD-DIAM>", "<HOLE-SPOT>", "<HOLE-SINK>", "<HOLE-DEPTH>", "<MOD-DEG>"
+nr = lambda a, b, t=0.05: abs(a - b) < t
+
+
+def _axname(v):
+    for k, i in AX.items():
+        if abs(abs(v[i]) - 1) < 1e-4:
+            return ("+" if v[i] > 0 else "-") + k
+    return None
+
+
+def standard_views(md):
+    """{view id: (sheet_x, sheet_y)} for the 6 standard named views, e.g. {3: ('+x', '+z'), ...}"""
+    out = {}
+    for vid in range(1, 7):
+        G(md, "ShowNamedView2", "", vid)
+        R = np.array(G(G(G(md, "ActiveView"), "Orientation3"), "ArrayData"))[:9].reshape(3, 3)
+        out[vid] = (_axname(R[:, 0]), _axname(R[:, 1]))
+    return out
+
+
+class SK:
+    """a view-sketch entity (centre line, construction circle, point)"""
+
+    def __init__(self, seg, geom=None):
+        self.seg, self.geom = seg, geom
+
+
+class Drawing:
+    def __init__(self, job, template=None, need=None, prefs=None, edit=False):
+        """edit=True: open the job's existing drawing (a revision copy made by revise.py) instead of a new one"""
+        self.job = job if isinstance(job, dict) else jobmod.load_job(job)
+        self.prefs = prefs or jobmod.load_prefs()
+        self.sw, self.pid = get_sw()
+        quiet_dims(self.sw)
+        close_drawings(self.sw)
+        self.part = self.job["part"]
+        self.md = open_readonly(self.sw, self.part)
+        activate(self.sw, self.md)
+        self.std = standard_views(self.md)
+        self.LOG, self.records, self.ECACHE = [], [], {}
+        self.edit = edit
+        if edit:
+            from swconn import open_rw
+            p = self.job["drawing"]
+            if os.path.exists(os.path.join(os.path.dirname(p), "~$" + os.path.basename(p))):
+                raise RuntimeError("the drawing is open in another SolidWorks session (lock file): %s" % p)
+            self.d = open_rw(self.sw, p)
+            props = list(G(G(self.d, "GetCurrentSheet"), "GetProperties2"))
+            W, H = props[5] * 1000, props[6] * 1000
+            self.tinfo = next((t for t in tplmod._cache().values() if abs(t["sheet"][0] - W) < 0.5 and abs(t["sheet"][1] - H) < 0.5),
+                              {"sheet": [W, H], "frame": [10, 10, W - 10, H - 10], "blocked": [], "fields": []})
+            self.tpl = self.tinfo.get("path")
+        elif template:
+            self.tpl = template
+            self.tinfo = tplmod.info(self.sw, template)
+        else:
+            self.tpl, self.tinfo = tplmod.choose(self.sw, self.prefs, *(need or (0, 0)))
+        if not edit:
+            self.d = G(self.sw, "NewDocument", self.tpl, 0, 0, 0)
+        if self.d is None:
+            raise RuntimeError("could not open / create the drawing")
+        activate(self.sw, self.d)
+        self.EXT, self.SM = G(self.d, "Extension"), G(self.d, "SketchManager")
+        for tid in (189, 190, 308, 309, 402):           # no automatic centre marks / centre lines
+            try:
+                G(self.EXT, "SetUserPreferenceToggle", tid, 0, False)
+            except Exception:
+                pass
+        self.log("template", self.tpl, "sheet", self.tinfo["sheet"], "frame", self.tinfo["frame"])
+        self.log("standard views (sheet x, sheet y):", {VIEW_NAMES[k][0]: v for k, v in self.std.items()})
+
+    # ------------------------------------------------------------------ logging
+    def log(self, *a):
+        s = " ".join(str(x) for x in a)
+        print(s, flush=True)
+        self.LOG.append(s)
+
+    # ------------------------------------------------------------------ sheet / views
+    def sheet(self):
+        G(self.d, "ActivateSheet", G(G(self.d, "GetCurrentSheet"), "GetName"))
+
+    def _named(self, vid, x, y):
+        for nm in VIEW_NAMES[vid]:
+            v = G(self.d, "CreateDrawViewFromModelView3", self.part, nm, x / 1000, y / 1000, 0)
+            if v is not None:
+                return v
+        raise RuntimeError("could not create standard view %s" % vid)
+
+    def _scale(self, v, scale):
+        v.UseSheetScale = False
+        v.ScaleDecimal = float(scale)
+
+    def base_view(self, sheet_x="+x", sheet_y="+z", at=(150, 150), scale=1.0):
+        """main view chosen by orientation: the standard view whose sheet axes are (sheet_x, sheet_y)"""
+        for vid, axes in self.std.items():
+            if axes == (sheet_x, sheet_y):
+                v = self._named(vid, *at)
+                self._scale(v, scale)
+                G(self.d, "ForceRebuild3", False)
+                self.log("base view", VIEW_NAMES[vid][0], "sheet x", sheet_x, "sheet y", sheet_y, "scale", scale)
+                return v
+        # same viewing direction, rotated in the sheet plane: rotate the drawing view
+        vec = lambda s: np.eye(3)[AX[s[1]]] * (1 if s[0] == "+" else -1)
+        sx, sy = vec(sheet_x), vec(sheet_y)
+        for vid, (ax_, ay_) in self.std.items():
+            if not ax_ or not ay_:
+                continue
+            a, b = vec(ax_), vec(ay_)
+            if not np.allclose(np.cross(a, b), np.cross(sx, sy)):
+                continue
+            ang = -math.atan2(np.dot(sx, b), np.dot(sx, a))          # bring model sheet_x onto the sheet +x axis
+            v = self._named(vid, *at)
+            self._scale(v, scale)
+            v.Angle = ang
+            G(self.d, "ForceRebuild3", False)
+            got = self.axes(v)
+            self.log("base view", VIEW_NAMES[vid][0], "rotated %.0f deg -> sheet axes %s" % (math.degrees(ang), got))
+            if got != (sheet_x, sheet_y):
+                raise RuntimeError("view rotation gave %s, wanted %s/%s" % (got, sheet_x, sheet_y))
+            return v
+        raise RuntimeError("no standard view looks along %s; available %s" % (np.cross(sx, sy), self.std))
+
+    def named_view(self, vid, at, scale=1.0):
+        v = self._named(vid, *at)
+        self._scale(v, scale)
+        G(self.d, "ForceRebuild3", False)
+        return v
+
+    def iso(self, at, scale=0.5):
+        return self.named_view(7, at, scale)
+
+    def projected(self, parent, at):
+        G(self.d, "ClearSelection2", True)
+        self.EXT.SelectByID2(G(parent, "Name"), "DRAWINGVIEW", 0, 0, 0, False, 0, EDV(), 0)
+        v = G(self.d, "CreateUnfoldedViewAt3", at[0] / 1000, at[1] / 1000, 0, False)
+        G(self.d, "ForceRebuild3", False)
+        return v
+
+    def view_sketch(self, v):
+        G(self.d, "ActivateView", G(v, "Name"))
+        sk = G(v, "GetSketch")
+        T = np.array(G(G(sk, "ModelToSketchTransform"), "ArrayData"))
+        return (lambda p: (np.array([p[0], p[1], 0.0]) @ T[:9].reshape(3, 3)) * T[12] + T[9:12]), T[12]
+
+    def section(self, parent, p0, p1, at, label, up=None):
+        """cutting line from model point p0 to p1 (mm) in the parent view.
+        up='+z' (etc.): the model direction that must point up on the sheet. SolidWorks decides the
+        section orientation from the cut direction and often draws it upside down; if so the view
+        is deleted and recut the other way."""
+        s2k, _ = self.view_sketch(parent)
+        a, b = s2k(self.m2s(parent, p0)), s2k(self.m2s(parent, p1))
+        self.SM.AddToDB = True
+        ln = self.SM.CreateLine(a[0], a[1], 0, b[0], b[1], 0)
+        self.SM.AddToDB = False
+        G(self.d, "ClearSelection2", True)
+        ln.Select4(False, EDV())
+        v = G(self.d, "CreateSectionViewAt5", at[0] / 1000, at[1] / 1000, 0, label, 0, EDV(), 0)
+        G(self.d, "ForceRebuild3", False)
+        self.sheet()
+        if v is None:
+            self.log("section", label, "failed")
+            return None
+        got = self.axes(v)
+        if up and got[1] != up:                              # wrong way up: reverse the cut direction in place
+            try:
+                sec = E(v, "IView").GetSection()
+                sec = E(sec, "IDrSection")
+                sec.SetReversedCutDirection(not sec.GetReversedCutDirection())
+                G(self.d, "ForceRebuild3", False)
+                o = self.outline(v)                          # reversing mirrors the geometry about the view origin:
+                pos = np.array(G(v, "Position")) * 1000      # shift so the real outline is centred on `at`
+                self.move(v, (pos[0] + at[0] - (o[0] + o[2]) / 2, pos[1] + at[1] - (o[1] + o[3]) / 2), unalign=True)
+                self.ECACHE.pop(G(v, "Name"), None)
+            except Exception as ex:
+                self.log("  section flip failed:", ex)
+            got2 = self.axes(v)
+            self.log("section", label, "sheet axes", got, "-> reversed cut ->", got2)
+            if got2[1] != up:
+                self.log("  !! section %s has %s up (wanted %s); try the cutting line the other way" % (label, got2[1], up))
+        else:
+            self.log("section", label, "sheet axes", got)
+        return v
+
+    def detail(self, parent, center, r, at, scale, label):
+        s2k, ks = self.view_sketch(parent)
+        kc = s2k(self.m2s(parent, center))
+        rk = r / 1000 * self.vxf(parent)[2] * ks
+        self.SM.AddToDB = True
+        c = self.SM.CreateCircleByRadius(kc[0], kc[1], 0, rk)
+        self.SM.AddToDB = False
+        G(self.d, "ClearSelection2", True)
+        c.Select4(False, EDV())
+        v = G(self.d, "CreateDetailViewAt4", at[0] / 1000, at[1] / 1000, 0, 0, float(scale), 1.0, label, 0, True, False, False, 5)
+        self.log("detail", label, v is not None)
+        G(self.d, "ForceRebuild3", False)
+        self.sheet()
+        return v
+
+    def move(self, v, at, unalign=False):
+        if unalign:
+            try:
+                E(v, "IView").RemoveAlignment()
+            except Exception:
+                pass
+        v.Position = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, [at[0] / 1000, at[1] / 1000])
+        G(self.d, "ForceRebuild3", False)
+
+    def outline(self, v):
+        return [x * 1000 for x in G(v, "GetOutline")]
+
+    def vxf(self, v):
+        a = np.array(G(G(v, "ModelToViewTransform"), "ArrayData"))
+        return a[:9].reshape(3, 3), a[9:12], a[12]
+
+    def m2s(self, v, p):
+        """model mm -> sheet metres (3)"""
+        R, t, s = self.vxf(v)
+        return (np.array(p, float) / 1000) @ R * s + t
+
+    def S(self, v, p):
+        """model mm -> sheet mm (x, y)"""
+        return self.m2s(v, p)[:2] * 1000
+
+    def axes(self, v):
+        R = self.vxf(v)[0]
+        return _axname(R[:, 0]), _axname(R[:, 1])
+
+    # ------------------------------------------------------------------ model edges in a view
+    def edges(self, v):
+        k = G(v, "Name")
+        if k not in self.ECACHE:
+            out = []
+            for e in (E(v, "IView").GetVisibleEntities2(None, 1) or []):
+                Ed = E(e, "IEdge")
+                C = E(Ed.GetCurve(), "ICurve")
+                cp = np.array(Ed.GetCurveParams2()[:6]) * 1000
+                if C.IsCircle():
+                    p = list(C.CircleParams)
+                    out.append(("arc", e, np.array(p[:3]) * 1000, p[6] * 1000, cp[:3], cp[3:6], np.array(p[3:6])))
+                elif C.IsLine():
+                    out.append(("line", e, cp[:3], cp[3:6], None, None, None))
+                else:
+                    out.append(("crv", e, cp[:3], cp[3:6], None, None, None))
+            self.ECACHE[k] = out
+        return self.ECACHE[k]
+
+    def L(self, v, ax, val, span_ax=None, span_min=0.0, **fix):
+        """line edge with constant `ax` = val (model mm), at least span_min long along span_ax, other coords fixed"""
+        for x in self.edges(v):
+            if x[0] != "line":
+                continue
+            p0, p1 = x[2], x[3]
+            i = AX[ax]
+            if not (nr(p0[i], val) and nr(p1[i], val)):
+                continue
+            if span_ax and abs(p1[AX[span_ax]] - p0[AX[span_ax]]) < span_min:
+                continue
+            if all(nr(p0[AX[a]], w, 0.1) and nr(p1[AX[a]], w, 0.1) for a, w in fix.items()):
+                return x[1]
+        self.log("  !! line not found", G(v, "Name"), ax, val, span_ax, fix)
+        return None
+
+    def Lp(self, v, pred, tag=""):
+        for x in self.edges(v):
+            if x[0] == "line" and pred(x[2], x[3]):
+                return x[1]
+        self.log("  !! line(pred) not found", G(v, "Name"), tag)
+        return None
+
+    def A(self, v, r, end=None, tol=0.06, **c):
+        """circle / arc edge of radius r whose centre has the given model coords; end= picks the piece with that end point"""
+        for x in self.edges(v):
+            if x[0] == "arc" and nr(x[3], r, 0.01) and all(nr(x[2][AX[a]], w, tol) for a, w in c.items()):
+                if end is not None and not any(all(nr(pt[AX[a]], w, 0.15) for a, w in end.items()) for pt in (x[4], x[5])):
+                    continue
+                return x[1]
+        self.log("  !! arc not found", G(v, "Name"), r, c)
+        return None
+
+    def circle(self, v, r, center, tol=0.06):
+        """hole edge: circle of radius r whose centre lies on the hole axis through `center` (any depth)"""
+        R = self.vxf(v)[0]
+        look = R[:, 2]
+        c0 = np.array(center, float)
+        for x in self.edges(v):
+            if x[0] != "arc" or not nr(x[3], r, 0.01):
+                continue
+            d = x[2] - c0
+            d = d - np.dot(d, look) * look
+            if np.linalg.norm(d) < tol:
+                return x[1]
+        self.log("  !! circle not found", G(v, "Name"), r, center)
+        return None
+
+    def Cv(self, v, p0, p1, tag=""):
+        for x in self.edges(v):
+            if x[0] == "crv" and ((np.allclose(x[2], p0, atol=0.15) and np.allclose(x[3], p1, atol=0.15)) or
+                                  (np.allclose(x[2], p1, atol=0.15) and np.allclose(x[3], p0, atol=0.15))):
+                return x[1]
+        self.log("  !! curve not found", G(v, "Name"), tag)
+        return None
+
+    @staticmethod
+    def describe(ent):
+        """model geometry of an edge / sketch entity for the records"""
+        if ent is None:
+            return None
+        if isinstance(ent, SK):
+            return {"sketch": ent.geom}
+        try:
+            Ed = E(ent, "IEdge")
+            C = E(Ed.GetCurve(), "ICurve")
+            cp = np.round(np.array(Ed.GetCurveParams2()[:6]) * 1000, 4).tolist()
+            if C.IsCircle():
+                p = list(C.CircleParams)
+                return {"edge": "arc", "c": np.round(np.array(p[:3]) * 1000, 4).tolist(), "r": round(p[6] * 1000, 4),
+                        "ax": np.round(p[3:6], 4).tolist(), "a": cp[:3], "b": cp[3:]}
+            return {"edge": "line" if C.IsLine() else "curve", "a": cp[:3], "b": cp[3:]}
+        except Exception:
+            return {"other": True}
+
+    def select(self, v, ent, append):
+        if isinstance(ent, SK):
+            return bool(ent.seg.Select4(append, EDV()))
+        return bool(E(v, "IView").SelectEntity(ent, append))
+
+    # ------------------------------------------------------------------ dimensions
+    def dim(self, v, e1, e2, at, label, kind="h", expect=None, prefix=None, suffix=None, below=None, above=None, prec2=None,
+            covers=None, arc=("center", "center")):
+        """kind: h | v | lin | ang | rad | dia. `covers` = list of coverage tags this dimension satisfies (optional).
+        arc: where a linear dim ends on a circle: 'center' (default; SolidWorks otherwise picks min/max at random) | 'min' | 'max'."""
+        try:
+            G(self.d, "ClearSelection2", True)
+            if e1 is None:
+                self.log("  DIM", label, "missing entity")
+                return None
+            ok = self.select(v, e1, False)
+            if e2 is not None:
+                ok = self.select(v, e2, True) and ok
+            if not ok:
+                self.log("  DIM", label, "select failed")
+                return None
+            f = {"lin": "AddDimension2", "ang": "AddDimension2", "h": "AddHorizontalDimension2", "v": "AddVerticalDimension2",
+                 "rad": "AddRadialDimension2", "dia": "AddDiameterDimension2"}[kind]
+            dd = G(self.d, f, at[0] / 1000, at[1] / 1000, 0)
+            if dd is None:
+                self.log("  DIM", label, f, "failed")
+                return None
+            dm = G(dd, "GetDimension2", 0)
+            if kind in ("h", "v", "lin"):
+                code = {"center": 0, "min": 2, "max": 3}
+                Dm = E(dm, "IDimension")
+                for idx, cond in ((1, arc[0]), (2, arc[1])):
+                    try:
+                        Dm.SetArcEndCondition(idx, code[cond])     # returns -4 when that end is not an arc
+                    except Exception:
+                        pass
+                G(self.d, "EditRebuild3")
+            val = G(dm, "SystemValue")
+            val = math.degrees(val) if kind == "ang" else val * 1000
+            if prec2 or (prec2 is None and kind != "ang" and abs(val * 10 - round(val * 10)) > 0.002):
+                G(dd, "SetPrecision3", 2, 2, 2, 2)
+            if prefix is not None:
+                G(dd, "SetText", 1, prefix)
+            if suffix:
+                G(dd, "SetText", 2, suffix)
+            if above:
+                G(dd, "SetText", 3, above)
+            if below:
+                G(dd, "SetText", 4, below)
+            bad = expect is not None and not nr(val, expect, 0.02)
+            self.log("  DIM %-28s = %9.3f%s" % (label, val, "   <<< MISMATCH (expected %s)" % expect if bad else ""))
+            self.records.append({"type": "dim", "view": G(v, "Name"), "kind": kind, "label": label, "value": round(val, 4),
+                                 "expect": expect, "mismatch": bad, "at": [round(at[0], 2), round(at[1], 2)],
+                                 "prefix": prefix, "suffix": suffix, "below": below, "covers": covers or [],
+                                 "entities": [self.describe(e1), self.describe(e2)]})
+            return dd
+        except Exception as ex:
+            self.log("  DIM", label, "EXC", repr(ex)[:160])
+            return None
+
+    def chain(self, v, items, at_fixed, tag, kind):
+        """items [(entity, model_pt, expected_from_previous), ...]: dims between neighbours on one row/column"""
+        for (e1, p1, _), (e2, p2, exp) in zip(items, items[1:]):
+            if kind == "h":
+                at = ((self.S(v, p1)[0] + self.S(v, p2)[0]) / 2, at_fixed)
+            else:
+                at = (at_fixed, (self.S(v, p1)[1] + self.S(v, p2)[1]) / 2)
+            self.dim(v, e1, e2, at, "%s %s" % (tag, exp), kind, exp)
+
+    def baseline(self, v, datum, items, first, step, tag, kind):
+        """parallel dims: datum = (entity, model_pt); items [(entity, model_pt, expected_distance)].
+        kind 'h': rows at sheet y = first, first+step, ... ; kind 'v': columns at sheet x = first + k*step.
+        Nearest feature gets the row closest to the part."""
+        e0, p0 = datum
+        items = sorted(items, key=lambda it: abs(it[2]))
+        for k, (e, p, exp) in enumerate(items):
+            if kind == "h":
+                at = ((self.S(v, p0)[0] + self.S(v, p)[0]) / 2, first + k * step)
+            else:
+                at = (first + k * step, (self.S(v, p0)[1] + self.S(v, p)[1]) / 2)
+            self.dim(v, e0, e, at, "%s %s" % (tag, exp), kind, exp)
+
+    def positions(self, v, datum, items, first, step, tag, kind, style=None):
+        """position dims in the user's preferred style (preferences dim_style: baseline | chain)"""
+        style = style or self.prefs.get("dim_style", "baseline")
+        if style == "chain":
+            seq = [(datum[0], datum[1], None)]
+            prev = 0.0
+            for e, p, exp in sorted(items, key=lambda it: abs(it[2])):
+                seq.append((e, p, round(abs(exp) - prev, 4)))
+                prev = abs(exp)
+            self.chain(v, seq, first, tag, kind)
+        else:
+            if style == "ordinate":
+                self.log("  note: ordinate style not implemented yet; using baseline")
+            self.baseline(v, datum, items, first, step, tag, kind)
+
+    # ------------------------------------------------------------------ callouts (user's format, from preferences)
+    def _q(self, n):
+        return self.prefs.get("qty_format", "{n}x ").replace("{n}", str(n)) if n > 1 else ""
+
+    def hole_text(self, n, dia=None, thru=True, depth=None, cbore=None, csk=None, pcd=None, both_sides=False, tap=None):
+        """returns (prefix, suffix, below) for a diameter dimension; tap -> use a leader note instead (see tap_call)"""
+        word_thru = self.prefs.get("word_thru", "관통")
+        dp = self.prefs.get("depth_prefix", "DP ")
+        prefix = self._q(n) + HOLE
+        suffix = " " + word_thru if thru else (" %s%s" % (dp, _num(depth)) if depth else "")
+        lines = []
+        if cbore:
+            lines.append("%s %s%s %s %s%s" % (SPOT, HOLE, _num(cbore[0]), DEP, _num(cbore[1]), " (양면)" if both_sides else ""))
+        if csk:
+            lines.append("%s %s%s X %s%s" % (SINK, HOLE, _num(csk[0]), _num(csk[1]), DEG))
+        if pcd:
+            fmt = self.prefs.get("pcd_format", "P.C.D: Ø{d}, {a}°")
+            lines.append(fmt.replace("Ø", HOLE).replace("°", DEG).replace("{d}", _num(pcd[0])).replace("{a}", _num(pcd[1])))
+        return prefix, suffix, "\n".join(lines) if lines else None
+
+    def hole_call(self, v, e, at, n, dia, thru=True, depth=None, cbore=None, csk=None, pcd=None, both_sides=False, label=None,
+                  covers=None):
+        """'8x Ø4.5 관통' / '4x Ø5 DP 10' / + '⌴ Ø8 ↧ 4.4' / 'P.C.D: Ø70, 120°' as one diameter dimension"""
+        pre, suf, below = self.hole_text(n, dia, thru, depth, cbore, csk, pcd, both_sides)
+        return self.dim(v, e, None, at, label or "call %dx Ø%s" % (n, _num(dia)), "dia", dia, prefix=pre, suffix=suf, below=below,
+                        covers=covers or ["hole Ø%s" % _num(dia)])
+
+    def radius_call(self, v, e, at, n, r, below=None, label=None, covers=None):
+        pre = self._q(n) + "R"
+        return self.dim(v, e, None, at, label or "%dx R%s" % (n, _num(r)), "rad", r, prefix=pre, below=below,
+                        covers=covers or ["R%s" % _num(r)])
+
+    def tap_call(self, v, e, at, n, size, depth=None, label=None):
+        """'4x M4 탭 DP 8' as a leader note (the model has no thread data; the size comes from the user)"""
+        tap = self.prefs.get("word_tap", "탭")
+        dp = self.prefs.get("depth_prefix", "DP ")
+        txt = "%s%s %s %s" % (self._q(n), size, tap, (dp + _num(depth)) if depth else self.prefs.get("word_thru", "관통"))
+        return self.lnote(v, e, txt, at, label or txt)
+
+    def lnote(self, v, e, text, at, label, covers=None):
+        G(self.d, "ClearSelection2", True)
+        if e is None:
+            self.log("  NOTE", label, "missing entity")
+            return None
+        self.select(v, e, False)
+        n = G(self.d, "InsertNote", text)
+        if n is None:
+            self.log("  NOTE", label, "failed")
+            return None
+        try:
+            G(n, "SetBalloon", 0, 0)
+        except Exception:
+            pass
+        an = G(n, "GetAnnotation")
+        G(an, "SetPosition2", at[0] / 1000, at[1] / 1000, 0)
+        self._text_height(an)
+        self.log("  NOTE %-26s leaders %s" % (label, G(an, "GetLeaderCount")))
+        self.records.append({"type": "note", "view": G(v, "Name"), "label": label, "text": text, "at": list(at),
+                             "covers": covers or [], "entities": [self.describe(e)]})
+        return n
+
+    def _text_height(self, an):
+        try:
+            tf = G(an, "GetTextFormat", 0)
+            tf.CharHeight = float(self.prefs.get("text_height_mm", 3.2)) / 1000
+            G(an, "SetTextFormat", 0, False, tf)
+        except Exception as ex:
+            self.log("  textformat", ex)
+
+    def note(self, text, left_x, top_y, covers=None):
+        """free note (no leader) whose top-left corner is placed at (left_x, top_y) sheet mm"""
+        self.sheet()
+        G(self.d, "ClearSelection2", True)
+        n = G(self.d, "InsertNote", text)
+        if n is None:
+            self.log("  NOTE failed")
+            return None
+        try:
+            G(n, "SetBalloon", 0, 0)
+        except Exception:
+            pass
+        an = G(n, "GetAnnotation")
+        self._text_height(an)
+        G(an, "SetPosition2", left_x / 1000, top_y / 1000, 0)
+        ext = G(n, "GetExtent")
+        if ext:
+            p = G(an, "GetPosition")
+            G(an, "SetPosition2", p[0] + left_x / 1000 - ext[0], p[1] + top_y / 1000 - ext[4], 0)
+        self.records.append({"type": "note", "view": None, "label": text.splitlines()[0][:30], "text": text,
+                             "at": [left_x, top_y], "covers": covers or []})
+        return n
+
+    def notes(self, lines, left_x=None, bottom_y=None):
+        """the 주석 block; default: bottom-left of the frame, left of the title block"""
+        text = "\n".join(lines)
+        fx0, fy0, fx1, fy1 = self.tinfo["frame"]
+        n = self.note(text, left_x if left_x is not None else fx0 + 5, fy1 - 5)
+        if n is not None and bottom_y is not False:
+            ext = np.array(G(n, "GetExtent")) * 1000
+            h = ext[4] - ext[1]
+            by = bottom_y if bottom_y is not None else fy0 + 5
+            an = G(n, "GetAnnotation")
+            p = G(an, "GetPosition")
+            G(an, "SetPosition2", p[0], p[1] + (by - ext[1]) / 1000, 0)
+            self.log("  NOTES block %.0f x %.0f mm" % (ext[3] - ext[0], h))
+        return n
+
+    def datum_tag(self, v, e, letter, at):
+        """e: a model edge (face datum) or a display dimension returned by dim()/hole_call() (axis datum on a Ø)"""
+        G(self.d, "ClearSelection2", True)
+        if e is not None and hasattr(e, "GetAnnotation"):
+            # a datum on a dimension attaches where the dimension is picked: select it by name at x = at[0]
+            # on its dimension line; afterwards only the offset across the dimension line can change
+            an = G(e, "GetAnnotation")
+            G(self.d, "ActivateView", G(v, "Name"))
+            py = G(an, "GetPosition")[1]
+            ok = bool(self.EXT.SelectByID2(G(e, "GetNameForSelection"), "DIMENSION", at[0] / 1000, py, 0, False, 0, EDV(), 0))
+        else:
+            ok = e is not None and self.select(v, e, False)
+        if not ok:
+            self.log("  DATUM", letter, "entity missing")
+            return None
+        dt = G(self.d, "InsertDatumTag2")
+        if dt is None:
+            self.log("  DATUM", letter, "failed")
+            return None
+        G(dt, "SetLabel", letter)
+        an = G(dt, "GetAnnotation")
+        G(an, "SetPosition2", at[0] / 1000, at[1] / 1000, 0)
+        self.log("  DATUM", letter)
+        self.records.append({"type": "datum", "view": G(v, "Name"), "label": letter, "at": list(at), "entities": [self.describe(e)]})
+        return dt
+
+    # ------------------------------------------------------------------ view-sketch helpers (centre lines, PCD circles, points)
+    def sk_begin(self, v):
+        s2k, ks = self.view_sketch(v)
+        self.SM.AddToDB = True
+        return (lambda p: s2k(self.m2s(v, p))), ks
+
+    def sk_end(self):
+        self.SM.AddToDB = False
+        self.sheet()
+
+    def cline(self, k, p0, p1):
+        a, b = k(p0), k(p1)
+        return SK(self.SM.CreateCenterLine(a[0], a[1], 0, b[0], b[1], 0), {"cline": [list(p0), list(p1)]})
+
+    def ccircle(self, v, k, ks, c, r):
+        cc = k(c)
+        seg = self.SM.CreateCircleByRadius(cc[0], cc[1], 0, r / 1000 * self.vxf(v)[2] * ks)
+        try:
+            seg.Style = 4
+        except Exception:
+            pass
+        return SK(seg, {"circle": list(c), "r": r})
+
+    def carc3(self, k, p_start, p_end, p_mid):
+        a, b, m = k(p_start), k(p_end), k(p_mid)
+        seg = self.SM.Create3PointArc(a[0], a[1], 0, b[0], b[1], 0, m[0], m[1], 0)
+        try:
+            seg.Style = 4
+        except Exception:
+            pass
+        return SK(seg, {"arc3": [list(p_start), list(p_end), list(p_mid)]})
+
+    def spoint(self, k, p):
+        a = k(p)
+        return SK(self.SM.CreatePoint(a[0], a[1], 0), {"point": list(p)})
+
+    def centermarks(self, v, edges):
+        """centre marks on hole circles (auto centre marks are off; add them where they help)"""
+        n = 0
+        for e in edges:
+            if e is None:
+                continue
+            G(self.d, "ClearSelection2", True)
+            if self.select(v, e, False):
+                try:
+                    if G(self.d, "InsertCenterMark3", 0, False, True) is not None:
+                        n += 1
+                except Exception:
+                    pass
+        return n
+
+    # ------------------------------------------------------------------ title block
+    def title(self, values, scale=None):
+        """Fill the title block without touching the part: the sheet-format notes that read the MODEL
+        ($PRPSHEET) are re-linked to DRAWING properties ($PRP) and those are set on the drawing.
+        Part property values are copied for fields the caller does not give."""
+        part_props = {}
+        try:
+            cpm = G(G(self.md, "Extension"), "CustomPropertyManager", "")
+            for nmn in (G(cpm, "GetNames") or []):
+                r = cpm.Get6(nmn, False, "", "", False, False)
+                part_props[nmn] = r[2] if isinstance(r, (tuple, list)) else str(r)
+        except Exception:
+            pass
+        mp = G(G(self.md, "Extension"), "CreateMassProperty2")
+        mp.UseSystemUnits = True
+        vals = {}
+        for f in self.tinfo.get("fields", []):
+            if f["source"] == "model" and part_props.get(f["name"]):
+                vals[f["name"]] = part_props[f["name"]]
+        vals.update({k: v for k, v in values.items() if v is not None})
+        if "중량" not in values and any(f["name"] == "중량" for f in self.tinfo.get("fields", [])):
+            vals["중량"] = "%.2fkg" % float(G(mp, "Mass"))
+        relinked = 0
+        try:
+            G(self.d, "EditTemplate")
+            v = G(self.d, "GetFirstView")
+            for n in (G(v, "GetNotes") or []):
+                link = G(n, "PropertyLinkedText") or ""
+                if "$PRPSHEET:" in link:
+                    n.PropertyLinkedText = link.replace("$PRPSHEET:", "$PRP:")
+                    relinked += 1
+            G(self.d, "EditSheet")
+        except Exception as ex:
+            self.log("  title relink failed:", ex)
+        cpm = G(self.EXT, "CustomPropertyManager", "")
+        for k, val in vals.items():
+            cpm.Add3(k, 30, str(val), 2)
+        self.sheet()
+        G(self.d, "ForceRebuild3", False)
+        self.log("  title: relinked %d fields to drawing properties; set %s" % (relinked, sorted(vals)))
+        if scale:
+            self.scale_text(scale)
+        self.title_values = vals
+        return vals
+
+    def scale_text(self, scale):
+        """Write the scale into the title block. Templates that link a note to the sheet scale need nothing.
+        Otherwise: preferences 'scale_note_xy' ("x, y" sheet mm) or, for title blocks with a unit / weight
+        row (척도 | 단위 | 중량), one cell left of the unit value."""
+        f = {x["name"]: x for x in self.tinfo.get("fields", [])}
+        if any("scale" in k.lower() or "척도" in k for k in f):
+            self.log("  scale: template links a note to the sheet scale")
+            return
+        xy = self.prefs.get("scale_note_xy")
+        if isinstance(xy, str) and "," in xy:
+            xy = [float(t) for t in xy.split(",")]
+        if not xy:
+            u = f.get("단위") or f.get("UNIT") or f.get("Unit")
+            w = f.get("중량") or f.get("WEIGHT") or f.get("Weight")
+            if u and w and abs(u["y"] - w["y"]) < 1:
+                xy = (u["x"] - (w["x"] - u["x"]), u["y"])
+        if not xy:
+            self.log("  scale: no place found; set scale_note_xy in preferences or add it by hand")
+            return
+        self.sheet()
+        G(self.d, "ClearSelection2", True)
+        n = G(self.d, "InsertNote", scale)
+        try:
+            G(n, "SetBalloon", 0, 0)
+        except Exception:
+            pass
+        an = G(n, "GetAnnotation")
+        self._text_height(an)
+        G(an, "SetPosition2", xy[0] / 1000, xy[1] / 1000, 0)
+        ext = G(n, "GetExtent")                      # centre the text on the field anchor row (+0.4 mm)
+        if ext:
+            p = G(an, "GetPosition")
+            cx, cy = (ext[0] + ext[3]) / 2, (ext[1] + ext[4]) / 2
+            G(an, "SetPosition2", p[0] + xy[0] / 1000 - cx, p[1] + (xy[1] + 0.4) / 1000 - cy, 0)
+        self.log("  scale %s at %s" % (scale, np.round(xy, 1).tolist()))
+        return n
+
+    # ------------------------------------------------------------------ editing an existing drawing (revisions)
+    def views(self):
+        out, v = {}, G(self.d, "GetFirstView")
+        while v is not None:
+            out[G(v, "Name")] = v
+            v = G(v, "GetNextView")
+        return out
+
+    def view(self, name):
+        return self.views()[name]
+
+    def ann(self, view_name, name):
+        """annotation by (view name, annotation name) as listed by inventory.py / markup.py"""
+        for an in (G(self.view(view_name), "GetAnnotations") or []):
+            if G(an, "GetName") == name:
+                return an
+        raise KeyError("%s / %s not found" % (view_name, name))
+
+    def move_ann(self, view_name, name, at):
+        an = self.ann(view_name, name)
+        G(an, "SetPosition2", at[0] / 1000, at[1] / 1000, 0)
+        self.log("  MOVE %s/%s -> %s" % (view_name, name, list(at)))
+
+    def delete_ann(self, view_name, name):
+        an = self.ann(view_name, name)
+        G(self.d, "ClearSelection2", True)
+        G(an, "Select3", False, EDV())
+        ok = G(self.d, "EditDelete")
+        self.log("  DELETE %s/%s %s" % (view_name, name, ok))
+
+    def set_dim_text(self, view_name, name, part, text):
+        """part: 1 prefix, 2 suffix, 3 above, 4 below (the value itself always comes from the model)"""
+        dd = G(self.ann(view_name, name), "GetSpecificAnnotation")
+        G(dd, "SetText", part, text)
+        self.log("  TEXT %s/%s [%d] = %r" % (view_name, name, part, text))
+
+    def set_note_text(self, view_name, name, text):
+        n = G(self.ann(view_name, name), "GetSpecificAnnotation")
+        G(n, "SetText", text)
+        self.log("  NOTE TEXT %s/%s = %r" % (view_name, name, text))
+
+    # ------------------------------------------------------------------ save
+    def save(self, path=None):
+        path = path or self.job["drawing"]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        in_place = self.edit and os.path.normcase(path) == os.path.normcase(self.job["drawing"])
+        lock = os.path.join(os.path.dirname(path), "~$" + os.path.basename(path))
+        if os.path.exists(lock) and not in_place:          # in edit mode the lock is our own
+            raise RuntimeError("the drawing is open in the user's SolidWorks; use the next version instead: %s" % path)
+        self.sheet()
+        G(self.d, "ForceRebuild3", False)
+        if in_place:
+            e, w = bref(), bref()
+            if not G(self.d, "Save3", 1, e, w):
+                raise RuntimeError("Save3 failed (err %s warn %s)" % (e.value, w.value))
+        else:
+            save_as(self.d, path)
+        w = self.job["work"]
+        json.dump(self.records, open(os.path.join(w, "build_records.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        open(os.path.join(w, "build.log"), "w", encoding="utf-8").write("\n".join(self.LOG))
+        mism = sum(1 for r in self.records if r.get("mismatch"))
+        miss = sum(1 for s in self.LOG if "not found" in s or "failed" in s or "missing" in s or " EXC " in s)
+        self.log("saved %s   dims %d   MISMATCH %d   lookup/creation failures %d" % (
+            path, sum(1 for r in self.records if r["type"] == "dim"), mism, miss))
+        close(self.sw, self.d)
+        return path
+
+
+def _num(x):
+    if x is None:
+        return ""
+    x = float(x)
+    s = ("%.3f" % x).rstrip("0").rstrip(".")
+    return s

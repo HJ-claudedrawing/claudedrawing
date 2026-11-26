@@ -1,0 +1,191 @@
+"""Layout lint on the printed PDF: overlapping text, lines through text, annotations in the title block.
+
+    python check.py <drawing.pdf> [--png out.png]
+
+Template content (frame, title-block labels) is removed first by comparing with the blank template
+print made by template.py. Reports in sheet mm; --png writes a picture with the problems boxed in red.
+"""
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import numpy as np
+import pdfout
+import template as tplmod
+
+
+def _spans(page, c):
+    out = []
+    for b in page.get_text("dict")["blocks"]:
+        for ln in b.get("lines", []):
+            for sp in ln.get("spans", []):
+                t = sp.get("text", "").strip()
+                if not t:
+                    continue
+                x0, y0, x1, y1 = sp["bbox"]
+                a = pdfout.to_sheet(c, x0 / pdfout.PT, y1 / pdfout.PT)
+                q = pdfout.to_sheet(c, x1 / pdfout.PT, y0 / pdfout.PT)
+                out.append({"text": t, "box": [a[0], a[1], q[0], q[1]]})
+    return out
+
+
+def _segs(page, c):
+    S = []
+    for g in page.get_drawings():
+        for it in g["items"]:
+            if it[0] == "l":
+                pts = [it[1], it[2]]
+            elif it[0] == "re":
+                r = it[1]
+                pts = [r.tl, r.tr, r.br, r.bl, r.tl]
+            elif it[0] == "c":
+                pts = [it[1], it[4]]
+            else:
+                continue
+            for a, b in zip(pts, pts[1:]):
+                p = pdfout.to_sheet(c, a.x / pdfout.PT, a.y / pdfout.PT)
+                q = pdfout.to_sheet(c, b.x / pdfout.PT, b.y / pdfout.PT)
+                S.append((p[0], p[1], q[0], q[1]))
+    return np.array(S) if S else np.zeros((0, 4))
+
+
+def _shrink(b, d):
+    return [b[0] + d, b[1] + d, b[2] - d, b[3] - d]
+
+
+def _overlap(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return w * h if w > 0 and h > 0 else 0.0
+
+
+def _crosses(seg, box):
+    """Liang-Barsky: does the segment pass through the box interior?"""
+    x0, y0, x1, y1 = seg
+    dx, dy = x1 - x0, y1 - y0
+    p = [-dx, dx, -dy, dy]
+    q = [x0 - box[0], box[2] - x0, y0 - box[1], box[3] - y0]
+    u0, u1 = 0.0, 1.0
+    for pi, qi in zip(p, q):
+        if abs(pi) < 1e-12:
+            if qi < 0:
+                return False
+        else:
+            t = qi / pi
+            if pi < 0:
+                u0 = max(u0, t)
+            else:
+                u1 = min(u1, t)
+    return u0 < u1 - 1e-9
+
+
+def lint(pdf):
+    import pymupdf
+    c = pdfout.read_meta(pdf)
+    if not c:
+        raise SystemExit("no calibration in %s (print it with pdfout.py)" % pdf)
+    page = pymupdf.open(pdf)[0]
+    for a in list(page.annots() or []):              # comments (CNC circles, user markup) are not drawing content
+        page.delete_annot(a)
+    spans = _spans(page, c)
+    segs = _segs(page, c)
+    # template content
+    tinfo = None
+    for t in tplmod._cache().values():
+        if abs(t["sheet"][0] - c["sheet"][0]) < 0.5 and abs(t["sheet"][1] - c["sheet"][1]) < 0.5 and os.path.exists(t.get("blank_pdf", "")):
+            if c.get("template") in (None, t["path"]) or True:
+                tinfo = t
+                if c.get("template") == t["path"]:
+                    break
+    if tinfo:
+        bc = pdfout.read_meta(tinfo["blank_pdf"])
+        bp = pymupdf.open(tinfo["blank_pdf"])[0]
+        bsp = _spans(bp, bc)
+        bseg = _segs(bp, bc)
+        key = lambda s: tuple(np.round(s, 0))
+        tset = set(key(s) for s in bseg) | set(key((s[2], s[3], s[0], s[1])) for s in bseg)
+        segs = np.array([s for s in segs if key(s) not in tset]) if len(segs) else segs
+        spans = [s for s in spans if not any(s["text"] == b["text"] and _overlap(s["box"], b["box"]) > 0 for b in bsp)]
+    fields = [(f["x"], f["y"]) for f in (tinfo or {}).get("fields", [])]
+    blocked = (tinfo or {}).get("blocked", [])
+    frame = (tinfo or {}).get("frame")
+    issues = []
+    # text vs text
+    for i in range(len(spans)):
+        for j in range(i + 1, len(spans)):
+            a, b = spans[i], spans[j]
+            if _overlap(_shrink(a["box"], 0.3), _shrink(b["box"], 0.3)) > 0.5:
+                issues.append({"kind": "text-text", "texts": [a["text"], b["text"]], "box": _union(a["box"], b["box"])})
+    # lines through text
+    for s in spans:
+        bx = s["box"]
+        h = bx[3] - bx[1]
+        inner = [bx[0] + 0.4, bx[1] + 0.3 * h, bx[2] - 0.4, bx[3] - 0.3 * h]
+        if inner[2] <= inner[0] or inner[3] <= inner[1]:
+            continue
+        grow = [bx[0] - 1, bx[1] - 1, bx[2] + 1, bx[3] + 1]
+        hits = 0
+        for g in segs:
+            L = np.hypot(g[2] - g[0], g[3] - g[1])
+            inside = grow[0] <= min(g[0], g[2]) and max(g[0], g[2]) <= grow[2] and grow[1] <= min(g[1], g[3]) and max(g[1], g[3]) <= grow[3]
+            if inside and L < 2.5 * h:
+                continue                                  # glyph strokes of drawn symbols (⌴, ↧, Ø ...)
+            if _crosses(g, inner):
+                hits += 1
+        if hits:
+            issues.append({"kind": "line-through-text", "texts": [s["text"]], "lines": hits, "box": bx})
+    # annotations inside title block / revision table / outside the frame
+    for s in spans:
+        cx, cy = (s["box"][0] + s["box"][2]) / 2, (s["box"][1] + s["box"][3]) / 2
+        near_field = any(abs(cx - fx) < 12 and abs(cy - fy) < 4 for fx, fy in fields) or \
+            bool(re.match(r"^\d+(\.\d+)?\s*:\s*\d+(\.\d+)?$", s["text"]))        # the scale written into the title block
+        for b in blocked:
+            if _overlap(s["box"], b) > 0.5 and not near_field and not _inside(s["box"], b):
+                issues.append({"kind": "text-on-template-box", "texts": [s["text"]], "box": s["box"]})
+                break
+        if frame and not _inside(s["box"], [frame[0] - 0.5, frame[1] - 0.5, frame[2] + 0.5, frame[3] + 0.5]):
+            issues.append({"kind": "text-outside-frame", "texts": [s["text"]], "box": s["box"]})
+    for g in segs:
+        for b in blocked:
+            if _crosses(g, _shrink(b, 0.8)):
+                issues.append({"kind": "line-into-template-box", "texts": [], "box": [min(g[0], g[2]), min(g[1], g[3]), max(g[0], g[2]), max(g[1], g[3])]})
+                break
+    for it in issues:
+        it["box"] = [round(x, 1) for x in it["box"]]
+    return issues, c
+
+
+def _union(a, b):
+    return [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+
+
+def _inside(a, b):
+    return a[0] >= b[0] and a[1] >= b[1] and a[2] <= b[2] and a[3] <= b[3]
+
+
+def picture(pdf, issues, png, dpi=110):
+    import pymupdf
+    c = pdfout.read_meta(pdf)
+    doc = pymupdf.open(pdf)
+    page = doc[0]
+    for it in issues:
+        b = it["box"]
+        ax, ay = pdfout.to_page(c, b[0] - 1, b[3] + 1)
+        bx, by = pdfout.to_page(c, b[2] + 1, b[1] - 1)
+        page.draw_rect(pymupdf.Rect(ax * pdfout.PT, ay * pdfout.PT, bx * pdfout.PT, by * pdfout.PT), color=(1, 0, 0), width=1.2)
+    page.get_pixmap(dpi=dpi).save(png)
+    doc.close()
+    return png
+
+
+if __name__ == "__main__":
+    issues, c = lint(sys.argv[1])
+    for it in issues:
+        print("%-22s %-40s at sheet %s%s" % (it["kind"], " | ".join(it["texts"])[:40], it["box"],
+                                              "  (%d lines)" % it["lines"] if it.get("lines") else ""))
+    print("layout issues:", len(issues))
+    if "--png" in sys.argv:
+        print(picture(sys.argv[1], issues, sys.argv[sys.argv.index("--png") + 1]))

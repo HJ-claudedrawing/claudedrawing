@@ -1,0 +1,126 @@
+"""Revision loop: the user marks the PDF, only the marked places change, everything else is kept.
+
+    python revise.py start  <annotated.pdf>      -> markup + job for the next version (copy of the drawing)
+    (Claude writes and runs an edit script:  D = Drawing(job, edit=True); D.move_ann(...); ...; D.save())
+    python revise.py finish <job dir>            -> before/after comparison, PDF, CNC marks, lint, coverage
+
+finish fails loudly when an annotation OUTSIDE every marked region changed or disappeared, or when
+the part file changed since the previous version (the views would follow the new geometry).
+"""
+import json
+import os
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import job as jobmod
+import markup as markmod
+
+
+def _touch(a, b, grow=2.0):
+    return a and b and a[0] <= b[2] + grow and b[0] <= a[2] + grow and a[1] <= b[3] + grow and b[1] <= a[3] + grow
+
+
+def start(pdf):
+    res, mpath = markmod.run(pdf)
+    if not res["regions"]:
+        raise SystemExit("no marks in the PDF: nothing to revise (only PDF annotations are read)")
+    prev = res["drawing"]
+    prev_stem = os.path.splitext(os.path.basename(prev))[0]
+    prev_work = os.path.join(jobmod.WORK_ROOT, jobmod.re.sub(r"[^\w.-]+", "_", prev_stem))
+    prev_job = jobmod.load_job(prev_work) if os.path.exists(os.path.join(prev_work, "job.json")) else None
+    job = jobmod.next_job_from_drawing(prev, prev_job["part"] if prev_job else None)
+    notes = []
+    if prev_job and prev_job["part_sha256"] != job["part_sha256"]:
+        notes.append("!! the part changed since %s: views will show the NEW geometry (not only the marked places)" % prev_stem)
+    if prev_job and os.path.exists(os.path.join(prev_work, "survey.json")) and not notes:
+        shutil.copyfile(os.path.join(prev_work, "survey.json"), os.path.join(job["work"], "survey.json"))
+    os.makedirs(job["out_dir"], exist_ok=True)
+    shutil.copyfile(prev, job["drawing"])
+    json.dump(res, open(os.path.join(job["work"], "markup.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    from swconn import get_sw
+    import inventory
+    sw, pid = get_sw()
+    before = inventory.read(sw, job["drawing"])
+    json.dump(before, open(os.path.join(job["work"], "before_inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    job["revision_of"] = prev
+    job["markup_pdf"] = os.path.abspath(pdf)
+    json.dump(job, open(os.path.join(job["work"], "job.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return job, res, notes
+
+
+def _key(it):
+    return (it["view"], it["type"], it.get("name"))
+
+
+def _sig(it):
+    t = it.get("text")
+    t = json.dumps(t, ensure_ascii=False, sort_keys=True) if isinstance(t, dict) else str(t)
+    return (t, it.get("value"), tuple(round(x, 1) for x in (it.get("box") or [])))
+
+
+def compare(before, after, regions):
+    boxes = [r["box"] for r in regions]
+    B = {_key(i): i for i in before["items"] if i["type"] != "error"}
+    A = {_key(i): i for i in after["items"] if i["type"] != "error"}
+    out = {"changed_inside": [], "changed_outside": [], "removed_inside": [], "removed_outside": [], "added": []}
+    for k, b in B.items():
+        inside = any(_touch(b.get("box"), x) for x in boxes)
+        a = A.get(k)
+        if a is None:
+            out["removed_inside" if inside else "removed_outside"].append(k)
+        elif _sig(a) != _sig(b):
+            inside = inside or any(_touch(a.get("box"), x) for x in boxes)
+            out["changed_inside" if inside else "changed_outside"].append({"item": k, "before": _sig(b), "after": _sig(a)})
+    for k, a in A.items():
+        if k not in B:
+            out["added"].append({"item": k, "box": a.get("box"), "text": a.get("text"), "value": a.get("value")})
+    return out
+
+
+def finish(job):
+    from swconn import get_sw
+    import inventory
+    import pdfout
+    import check
+    sw, pid = get_sw()
+    before = json.load(open(os.path.join(job["work"], "before_inventory.json"), encoding="utf-8"))
+    regions = json.load(open(os.path.join(job["work"], "markup.json"), encoding="utf-8"))["regions"]
+    after = inventory.read(sw, job["drawing"])
+    json.dump(after, open(os.path.join(job["work"], "inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    diff = compare(before, after, regions)
+    json.dump(diff, open(os.path.join(job["work"], "revision_diff.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
+    pdfout.print_pdf(sw, job["drawing"], job["pdf"])
+    issues, _ = check.lint(job["pdf"])
+    return diff, issues
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "start":
+        job, res, notes = start(sys.argv[2])
+        for n in notes:
+            print(n)
+        print("next version job:", job["work"])
+        print("drawing copy    :", job["drawing"])
+        for rg in res["regions"]:
+            print("%s %s comment: %s" % (rg["id"], rg["box"], rg["comment"].replace("\n", " / ")))
+            for an in rg["annotations"]:
+                print("     %s / %s  %s value=%s" % (an["view"], an["name"], an["type"], an["value"]))
+        print("now write an edit script with Drawing(job, edit=True) that changes only these, then: revise.py finish <job dir>")
+    elif cmd == "finish":
+        job = jobmod.load_job(sys.argv[2])
+        diff, issues = finish(job)
+        bad = diff["changed_outside"] + diff["removed_outside"]
+        print("changed inside marks :", len(diff["changed_inside"]))
+        print("removed inside marks :", len(diff["removed_inside"]))
+        print("added                :", len(diff["added"]))
+        print("CHANGED OUTSIDE MARKS:", len(bad))
+        for b in bad:
+            print("   !!", b)
+        print("layout issues        :", len(issues))
+        print("pdf                  :", job["pdf"])
+        sys.exit(1 if bad else 0)
+    else:
+        print(__doc__)

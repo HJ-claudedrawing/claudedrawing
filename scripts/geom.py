@@ -1,0 +1,215 @@
+"""B-rep reading helpers shared by survey / cnc_check / coverage. All lengths in model mm.
+
+face dict keys:
+  i, kind ('plane'|'cyl'|'cone'|'torus'|'other'), area (mm2), box (6), key (geometric id),
+  plane: n (outward unit normal), p (point), axis ('x'|'y'|'z'|None), sign (+1/-1), pos (coordinate on that axis)
+  cyl:   r, ax (unit), org, concave (normal points at the axis), full (covers 360 deg), span (min,max along ax)
+  cone:  apex/axis params, half_angle
+  torus: r_major, r_minor, ax, org, concave
+  tv (tess vertices, n x 3), tn (tess normals)
+"""
+import math
+
+import numpy as np
+
+from swconn import E, G
+
+AXES = {"x": np.array([1.0, 0, 0]), "y": np.array([0, 1.0, 0]), "z": np.array([0, 0, 1.0])}
+
+
+def principal(v, tol=1e-4):
+    """'x'/'y'/'z' and sign if v is parallel to a principal axis, else (None, 0)."""
+    v = np.asarray(v, float)
+    for k, a in AXES.items():
+        d = float(np.dot(v, a))
+        if abs(abs(d) - 1) < tol:
+            return k, (1 if d > 0 else -1)
+    return None, 0
+
+
+def body_of(model):
+    bodies = G(model, "GetBodies2", 0, True) or []
+    if not bodies:
+        raise RuntimeError("no solid body")
+    if len(bodies) > 1:
+        print("warning: %d solid bodies; using the largest" % len(bodies))
+        bodies = sorted(bodies, key=lambda b: -float(E(b, "IBody2").GetMassProperties(1.0)[3]))
+    return E(bodies[0], "IBody2")
+
+
+def _tess(F):
+    try:
+        t = F.GetTessTriangles(True)
+        n = F.GetTessNorms()
+        if t is None:
+            return np.zeros((0, 3)), np.zeros((0, 3))
+        v = np.array(t, float).reshape(-1, 3) * 1000
+        nn = np.array(n, float).reshape(-1, 3) if n is not None else np.zeros_like(v)
+        return v, nn
+    except Exception:
+        return np.zeros((0, 3)), np.zeros((0, 3))
+
+
+def face_key(F):
+    b = np.array(F.GetBox()) * 1000
+    return "%.3f|%s" % (F.GetArea() * 1e6, ",".join("%.3f" % x for x in b))
+
+
+def _angle_coverage(pts, org, ax):
+    """largest angular gap (deg) of the points around an axis, corrected for coarse tessellation:
+    a full cylinder has gaps that are all about the same size, a partial one has one big gap."""
+    u = np.cross(ax, [1, 0, 0])
+    if np.linalg.norm(u) < 1e-6:
+        u = np.cross(ax, [0, 1, 0])
+    u /= np.linalg.norm(u)
+    w = np.cross(ax, u)
+    d = pts - org
+    a = np.unique(np.round(np.degrees(np.arctan2(d @ w, d @ u)) % 360, 3))
+    if len(a) < 2:
+        return 360.0
+    gaps = np.diff(np.concatenate([a, [a[0] + 360]]))
+    big = float(gaps.max())
+    if big < 90 and big <= 2.5 * float(np.median(gaps[gaps > 1e-3])) + 1e-6:
+        return 0.0                                    # evenly spread all the way round -> full
+    return big
+
+
+def read_faces(body):
+    out = []
+    f = body.GetFirstFace()
+    i = 0
+    while f is not None:
+        F = E(f, "IFace2")
+        S = E(F.GetSurface(), "ISurface")
+        v, n = _tess(F)
+        d = {"i": i, "area": F.GetArea() * 1e6, "box": list(np.round(np.array(F.GetBox()) * 1000, 4)), "key": face_key(F),
+             "tv": v, "tn": n, "_F": F}
+        if S.IsPlane():
+            p = list(S.PlaneParams)
+            nrm = np.array(p[:3])
+            if not F.FaceInSurfaceSense():
+                nrm = -nrm
+            if len(n):                                   # trust tessellation normal for the sign
+                if np.dot(n.mean(axis=0), nrm) < 0:
+                    nrm = -nrm
+            pt = np.array(p[3:6]) * 1000
+            ax, sg = principal(nrm)
+            d.update(kind="plane", n=nrm, p=pt, axis=ax, sign=sg, pos=float(pt[{"x": 0, "y": 1, "z": 2}[ax]]) if ax else None)
+        elif S.IsCylinder():
+            p = list(S.CylinderParams)
+            org, ax, r = np.array(p[:3]) * 1000, np.array(p[3:6]), p[6] * 1000
+            concave = None
+            if len(v):
+                radial = (v - org) - np.outer((v - org) @ ax, ax)
+                concave = bool(np.mean(np.einsum("ij,ij->i", radial, n)) < 0)
+            span = ((v - org) @ ax).min(), ((v - org) @ ax).max() if len(v) else (0, 0)
+            span = (float(((v - org) @ ax).min()), float(((v - org) @ ax).max())) if len(v) else (0.0, 0.0)
+            gap = _angle_coverage(v, org, ax) if len(v) else 360
+            d.update(kind="cyl", r=r, ax=ax, org=org, concave=concave, full=gap < 25, gap=gap, span=span,
+                     axis=principal(ax)[0])
+        elif S.IsCone():
+            p = list(S.ConeParams)
+            d.update(kind="cone", org=np.array(p[:3]) * 1000, ax=np.array(p[3:6]), r=p[6] * 1000, half_angle=math.degrees(p[7]),
+                     axis=principal(p[3:6])[0])
+        elif S.IsTorus():
+            p = list(S.TorusParams)
+            org, ax = np.array(p[:3]) * 1000, np.array(p[3:6])
+            concave = None
+            if len(v):
+                # minor-circle centre ring: project to plane, scale to R major
+                rel = v - org
+                h = rel @ ax
+                pl = rel - np.outer(h, ax)
+                ring = pl / np.maximum(np.linalg.norm(pl, axis=1, keepdims=True), 1e-9) * p[6] * 1000
+                concave = bool(np.mean(np.einsum("ij,ij->i", rel - ring, n)) < 0)
+            d.update(kind="torus", org=org, ax=ax, R=p[6] * 1000, r=p[7] * 1000, concave=concave, axis=principal(ax)[0])
+        else:
+            d.update(kind="other", ident=S.Identity())
+        out.append(d)
+        f = F.GetNextFace()
+        i += 1
+    return out
+
+
+def read_edges(body, faces):
+    """edges with adjacency (face indices) and convexity for line edges between two planes."""
+    keymap = {fd["key"]: fd["i"] for fd in faces}
+    out = []
+    for j, e in enumerate(body.GetEdges() or []):
+        Ed = E(e, "IEdge")
+        C = E(Ed.GetCurve(), "ICurve")
+        cp = np.array(Ed.GetCurveParams2()[:6]) * 1000
+        adj = []
+        try:
+            for fc in Ed.GetTwoAdjacentFaces2() or []:
+                if fc is not None:
+                    adj.append(keymap.get(face_key(E(fc, "IFace2"))))
+        except Exception:
+            pass
+        d = {"j": j, "a": cp[:3], "b": cp[3:6], "faces": adj, "_E": Ed}
+        if C.IsLine():
+            d["kind"] = "line"
+        elif C.IsCircle():
+            p = list(C.CircleParams)
+            d.update(kind="arc", c=np.array(p[:3]) * 1000, ax=np.array(p[3:6]), r=p[6] * 1000)
+        else:
+            d["kind"] = "curve"
+        out.append(d)
+    return out
+
+
+def edge_convexity(edge, faces):
+    """For a line edge between two planar faces: 'concave' | 'convex' | 'flat' | None."""
+    if edge["kind"] != "line" or len(edge["faces"]) != 2 or None in edge["faces"]:
+        return None
+    f1, f2 = faces[edge["faces"][0]], faces[edge["faces"][1]]
+    if f1["kind"] != "plane" or f2["kind"] != "plane":
+        return None
+    t = edge["b"] - edge["a"]
+    L = np.linalg.norm(t)
+    if L < 1e-6:
+        return None
+    t /= L
+    mid = (edge["a"] + edge["b"]) / 2
+    u = np.cross(t, f1["n"])
+    u /= np.linalg.norm(u)
+    # pick the in-face direction of f1: the side where f1's tessellation lies
+    if len(f1["tv"]):
+        c = f1["tv"].mean(axis=0)
+        if np.dot(c - mid, u) < 0:
+            u = -u
+    dot = float(np.dot(f2["n"], u))
+    if abs(dot) < 1e-6:
+        return "flat"
+    return "concave" if dot > 0 else "convex"
+
+
+# ----------------------------------------------------------------------------- ray casting
+def mesh(faces):
+    tri = [fd["tv"].reshape(-1, 3, 3) for fd in faces if len(fd["tv"])]
+    return np.concatenate(tri) if tri else np.zeros((0, 3, 3))
+
+
+def ray_hits(tris, origin, direction, eps=1e-7):
+    """distances (>0) at which a ray hits the triangle soup (Moller-Trumbore, vectorised)."""
+    o = np.asarray(origin, float)
+    dvec = np.asarray(direction, float)
+    v0, v1, v2 = tris[:, 0], tris[:, 1], tris[:, 2]
+    e1, e2 = v1 - v0, v2 - v0
+    p = np.cross(dvec, e2)
+    det = np.einsum("ij,ij->i", e1, p)
+    ok = np.abs(det) > eps
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1), 0)
+    s = o - v0
+    u = np.einsum("ij,ij->i", s, p) * inv
+    q = np.cross(s, e1)
+    v = (q @ dvec) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    hit = ok & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9) & (t > 1e-6)
+    return np.sort(t[hit])
+
+
+def open_along(tris, point, direction, skip=0.05):
+    """True if nothing blocks a ray from point along direction (hits closer than `skip` mm ignored)."""
+    h = ray_hits(tris, point, direction)
+    return not np.any(h > skip)
