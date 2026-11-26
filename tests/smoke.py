@@ -8,7 +8,9 @@ parts and SolidWorks session are not touched.
 Checks: demo parts match their spec volume; bracket and flange drawings build with 0 MISMATCH,
 0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners;
 the bracket's fillet feature is found at both places, and removing its callout makes coverage
-report both places missing; a simulated PDF markup changes only the marked callout in v2.
+report both places missing; the demo parts have no thin faces (no false MDL marks); a simulated PDF
+markup changes only the marked callout in v2; a pen ring flattened by a browser save (no annotation,
+no metadata, our CNC circles baked in) is still found as the one mark.
 """
 import json
 import os
@@ -58,6 +60,8 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     run(os.path.join(ROOT, "examples", build), work)
     run(os.path.join(S, "finalize.py"), work, "--keep-sw", ok_codes=(0, 1))
     rep = json.load(open(os.path.join(work, "report.json"), encoding="utf-8"))
+    sv = json.load(open(os.path.join(work, "survey.json"), encoding="utf-8"))
+    check("%s: no thin faces (no false MDL marks)" % part, sv.get("thin_faces") == [], str(sv.get("thin_faces"))[:200])
     check(part + " part untouched", rep["part_untouched"])
     check(part + " 0 MISMATCH", rep["mismatch"] == 0 and rep["lookup_failures"] == 0, "%s/%s" % (rep["mismatch"], rep["lookup_failures"]))
     check(part + " 0 layout issues", not rep["layout_issues"], str([i["texts"] for i in rep["layout_issues"]])[:200])
@@ -99,6 +103,15 @@ out = run(os.path.join(S, "revise.py"), "finish", w2, ok_codes=(0, 1))
 diff = json.load(open(os.path.join(w2, "revision_diff.json"), encoding="utf-8"))
 check("v2: marked callout changed", len(diff["changed_inside"]) >= 1)
 check("v2: nothing outside the mark changed", not diff["changed_outside"] and not diff["removed_outside"], str(diff["changed_outside"])[:200])
+
+# ---- the same kind of mark, flattened by Edge / Chrome 'save'
+flat = os.path.join(TMP, "smoke_flat.pdf")
+fb = (60, 60, 80, 75)
+run(os.path.join(ROOT, "tests", "fake_markup.py"), bracket_pdf, flat, "flat", "%f,%f,%f,%f|" % fb)
+import markup
+regs, cal = markup.read_marks(flat)
+ok = len(regs) == 1 and regs[0]["type"] == "Ink(flattened)" and all(abs(a - b) < 2 for a, b in zip(regs[0]["box"], fb))
+check("flattened pen ring found, baked CNC circles ignored", ok, str([(r["type"], r["box"]) for r in regs])[:300])
 
 run(os.path.join(S, "swconn.py"), "finish")
 bad = [r for r in results if not r[1]]

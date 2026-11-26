@@ -1,6 +1,6 @@
 """Revision loop: the user marks the PDF, only the marked places change, everything else is kept.
 
-    python revise.py start  <annotated.pdf>      -> markup + job for the next version (copy of the drawing)
+    python revise.py start  <annotated.pdf> [--ref original.pdf]  -> markup + job for the next version (copy of the drawing)
     (Claude writes and runs an edit script:  D = Drawing(job, edit=True); D.move_ann(...); ...; D.save())
     python revise.py finish <job dir>            -> before/after comparison, PDF, CNC marks, lint, coverage
 
@@ -22,10 +22,10 @@ def _touch(a, b, grow=2.0):
     return a and b and a[0] <= b[2] + grow and b[0] <= a[2] + grow and a[1] <= b[3] + grow and b[1] <= a[3] + grow
 
 
-def start(pdf):
-    res, mpath = markmod.run(pdf)
+def start(pdf, ref=None):
+    res, mpath = markmod.run(pdf, ref=ref)
     if not res["regions"]:
-        raise SystemExit("no marks in the PDF: nothing to revise (only PDF annotations are read)")
+        raise SystemExit("no marks in the PDF: nothing to revise (annotations and coloured pen strokes are read, not scans)")
     prev = res["drawing"]
     prev_stem = os.path.splitext(os.path.basename(prev))[0]
     prev_work = os.path.join(jobmod.WORK_ROOT, jobmod.re.sub(r"[^\w.-]+", "_", prev_stem))
@@ -60,6 +60,15 @@ def _sig(it):
     return (t, it.get("value"), tuple(round(x, 1) for x in (it.get("box") or [])))
 
 
+def _same(a, b, tol=0.5):
+    """same text and value, box within tol mm: SolidWorks re-measures text extents on every open (title-block
+    notes jitter by 0.1-0.3 mm without being touched); a real move is far larger"""
+    sa, sb = _sig(a), _sig(b)
+    if sa[:2] != sb[:2] or len(sa[2]) != len(sb[2]):
+        return False
+    return all(abs(x - y) <= tol for x, y in zip(sa[2], sb[2]))
+
+
 def compare(before, after, regions):
     boxes = [r["box"] for r in regions]
     B = {_key(i): i for i in before["items"] if i["type"] != "error"}
@@ -70,7 +79,7 @@ def compare(before, after, regions):
         a = A.get(k)
         if a is None:
             out["removed_inside" if inside else "removed_outside"].append(k)
-        elif _sig(a) != _sig(b):
+        elif not _same(a, b):
             inside = inside or any(_touch(a.get("box"), x) for x in boxes)
             out["changed_inside" if inside else "changed_outside"].append({"item": k, "before": _sig(b), "after": _sig(a)})
     for k, a in A.items():
@@ -99,7 +108,8 @@ def finish(job):
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "start":
-        job, res, notes = start(sys.argv[2])
+        a = sys.argv
+        job, res, notes = start(a[2], a[a.index("--ref") + 1] if "--ref" in a else None)
         for n in notes:
             print(n)
         print("next version job:", job["work"])

@@ -11,6 +11,8 @@ Flags (limits from preferences: min_tool_radius_mm, max_depth_per_tool_dia):
   * internal radius whose depth exceeds max_depth_per_tool_dia x tool diameter (long, fragile tool)
   * internal radius that no tool can reach along its axis (undercut)
   * drilled hole deeper than 10 x diameter
+  * (model check, label MDL-k) a thin strip from the survey (`thin_faces`): narrower than thin_face_mm and
+    not next to a fillet / chamfer. It prints as a double line and is usually a sketch end that misses a face.
 The issues are written to <work>/cnc.json and drawn as red circle comments (removable) on the PDF,
 in the view that looks along the corner axis.
 """
@@ -107,6 +109,11 @@ def analyse(faces, edges, survey, prefs):
         for h in hs["holes"]:
             if h["length"] > 10 * d:
                 issues.append({"kind": "deep_hole", "p": h["entry"], "axis": hs["axis"], "text": "Ø%s 구멍 깊이 %s > 10D" % (_num(d), _num(h["length"]))})
+    # ---- thin strips from the survey: usually a modelling leftover, printed as a double line (label MDL-k)
+    for t in survey.get("thin_faces", []):
+        issues.append({"kind": "thin_face", "p": t["center"], "axis": t["look"], "width": t["width"], "face": t["face"],
+                       "text": "폭 %s mm 얇은 면 (%s, 길이 %s): 도면에 이중선으로 보임. 스케치 끝이 옆 면(%s)에서 어긋난 모델 잔여물인지 확인"
+                               % (_num(t["width"]), t["feature"] or "?", _num(t["length"]), ", ".join(n for n in t["neighbours"] if n != t["feature"]) or "-")})
     return issues
 
 
@@ -132,22 +139,27 @@ def place(issues, inv):
         if best is None:
             continue
         marks.append({"x": float(best[1][0]), "y": float(best[1][1]), "view": best[2], "text": it["text"], "kind": it["kind"]})
-    # one small circle per spot; spots with the same problem share one label (CNC-k) and one comment
+    # one small circle per spot; spots with the same problem share one label (CNC-k, or MDL-k for a model check)
+    # and one comment
     groups = []
     for m in marks:
+        pre = "MDL" if m["kind"] == "thin_face" else "CNC"
         g = next((g for g in groups if g["text"] == m["text"] and g["view"] == m["view"]), None)
         if g is None:
-            g = {"text": m["text"], "view": m["view"], "spots": []}
+            g = {"text": m["text"], "view": m["view"], "spots": [], "pre": pre, "n": 0}
             groups.append(g)
+        g["n"] += 1                                           # a face hidden behind another one still counts
         if not any(np.hypot(s[0] - m["x"], s[1] - m["y"]) < 0.5 for s in g["spots"]):
             g["spots"].append((m["x"], m["y"]))
     out = []
-    for k, g in enumerate(groups, 1):
-        lab = "CNC-%d" % k
+    count = {}
+    for g in groups:
+        count[g["pre"]] = count.get(g["pre"], 0) + 1
+        lab = "%s-%d" % (g["pre"], count[g["pre"]])
         top = max(g["spots"], key=lambda s: (s[1], s[0]))
         for s in g["spots"]:
             out.append({"x": s[0], "y": s[1], "r": 3.5, "label": lab if s == top else None, "view": g["view"],
-                        "text": "%s (%d곳): %s" % (lab, len(g["spots"]), g["text"]), "group": lab})
+                        "text": "%s (%d곳): %s" % (lab, g["n"] if g["pre"] == "MDL" else len(g["spots"]), g["text"]), "group": lab})
     return out
 
 

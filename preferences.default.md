@@ -24,6 +24,7 @@ pcd_format: "P.C.D: Ø{d}, {a}°"     # 원주 배치 → "P.C.D: Ø70, 120°"
 
 min_tool_radius_mm: 1.0             # 이보다 작은 내부 R(수직 모서리)은 빨간 원으로 표시
 max_depth_per_tool_dia: 5           # 내부 R 깊이가 (2R × 이 값)보다 깊으면 표시
+thin_face_mm: 1.5                   # 이보다 좁은 띠 모양 면(필렛·모따기 옆 제외)은 모델 잔여물 의심으로 표시(MDL-n)
 pdf_printer: "Microsoft Print to PDF"
 ---
 

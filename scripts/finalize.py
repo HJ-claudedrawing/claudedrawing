@@ -7,7 +7,7 @@
  3. print the PDF (Microsoft Print to PDF, calibrated)
  4. layout lint on the PDF (+ <work>/issues.png)
  5. coverage check against the survey
- 6. CNC check, red circles added to the PDF as comments
+ 6. CNC check (+ thin faces from the survey, MDL-k), red circles added to the PDF as comments
  7. <work>/report.json and a summary; exit code 1 when anything needs fixing
 Then (unless --keep-sw) my SolidWorks instance is closed and toggle 10 restored.
 """
@@ -67,7 +67,7 @@ def summary(rep):
     import coverage
     if cov["missing_total"]:
         L.append(coverage.text_report(cov))
-    L.append("CNC issues: %d (red circles on the PDF: %d)" % (len(rep["cnc"]["issues"]), len(rep["cnc"]["marks"])))
+    L.append("CNC / model (MDL) issues: %d (red circles on the PDF: %d)" % (len(rep["cnc"]["issues"]), len(rep["cnc"]["marks"])))
     groups = {}
     for m in rep["cnc"]["marks"]:
         groups.setdefault(m["group"], m["text"])

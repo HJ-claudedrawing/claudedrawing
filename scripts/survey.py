@@ -518,6 +518,65 @@ def fillet_chamfer_features(faces, feats, owners):
     return out
 
 
+def _min_width(P):
+    """(smallest width, length across it) of a 2-D point set, by projecting on directions 1 degree apart"""
+    best = None
+    for a in np.radians(np.arange(0.0, 180.0, 1.0)):
+        s = P @ np.array([math.cos(a), math.sin(a)])
+        w = float(s.max() - s.min())
+        if best is None or w < best[0]:
+            best = (w, a)
+    s = P @ np.array([-math.sin(best[1]), math.cos(best[1])])
+    return best[0], float(s.max() - s.min())
+
+
+def thin_faces(faces, owners, skip=(), limit=1.5):
+    """Narrow strips (narrower than `limit` mm, at least 3x longer than wide) that no fillet or chamfer explains.
+    They print as a double line on the drawing and usually are a modelling leftover: a sketch line that stops
+    just short of (or just past) an existing face, e.g. a slanted cut that ends 1 mm before a wall and leaves
+    a 1 mm facet on it. The land next to a fillet / chamfer and faces inside holes are expected and skipped."""
+    cand = []
+    for f in faces:
+        if f["i"] in skip or not len(f["tv"]):
+            continue
+        tn = owners.get(f["i"], (None, None))[1]
+        if _is_fillet(tn) or _is_chamfer(tn):
+            continue
+        V = f["tv"]
+        if f["kind"] == "plane":
+            u, w = _perp_basis(f["n"])
+            width, length = _min_width(np.c_[V @ u, V @ w])
+        elif f["kind"] == "cyl" and not (f.get("full") and f.get("concave")):
+            # only a band that is short ALONG the axis; a short arc is just a small radius (a pocket corner
+            # R0.5), which the radius / CNC checks already handle
+            width = float(np.ptp((V - f["org"]) @ f["ax"]))
+            length = f["area"] / max(width, 1e-6)
+        else:
+            continue
+        if 1e-3 < width < limit and length > 3 * width:
+            cand.append((f, width, length))
+    if not cand:
+        return []
+    nb = _neighbours(faces, [c[0]["i"] for c in cand])
+    out = []
+    for f, width, length in cand:
+        nf = {owners.get(j, (None, None)) for j in nb[f["i"]]}
+        if any(_is_fillet(t) or _is_chamfer(t) for _, t in nf):
+            continue
+        c = f["tv"].mean(axis=0)
+        rec = {"face": f["i"], "kind": f["kind"], "width": round(width, 3), "length": round(length, 2),
+               "feature": owners.get(f["i"], (None,))[0], "center": np.round(c, 3).tolist(), "box": f["box"],
+               "neighbours": sorted({n for n, _ in nf if n})}
+        if f["kind"] == "plane":
+            rec["look"] = np.round(f["n"], 5).tolist()          # the strip shows as a double line looking along its normal
+        else:
+            d = c - f["org"]
+            d = d - np.dot(d, f["ax"]) * f["ax"]
+            rec["look"] = np.round(d / (np.linalg.norm(d) or 1), 5).tolist()
+        out.append(rec)
+    return out
+
+
 def hole_faces(faces, stacks):
     """planar faces that are hole bottoms / counterbore floors (described by the hole callout, not by a position dim)"""
     out = set()
@@ -692,11 +751,12 @@ def run(job, png=False):
         r["features"] = sorted({owners.get(i, (None,))[0] or "?" for i in r["faces"]})
     for r in rounds:
         r["feature"] = owners.get(r["face"], (None,))[0]
+    thin = thin_faces(faces, owners, skip=hf, limit=float(jobmod.load_prefs().get("thin_face_mm", 1.5)))
     others = [{"face": f["i"], "kind": f["kind"], "area": round(f["area"], 2), "box": f["box"]}
               for f in faces if f["kind"] in ("cone", "other") or (f["kind"] == "plane" and f["axis"] is None)]
     S = {"meta": meta, "class": cls, "hole_sets": hsets, "internal_radii": internal, "rounds": rounds, "planes": planes,
          "hole_faces": sorted(hf),
-         "chamfer_features": chamfers, "fillet_features": fillets, "non_principal_faces": others,
+         "chamfer_features": chamfers, "fillet_features": fillets, "thin_faces": thin, "non_principal_faces": others,
          "features": feats, "sketches": skets,
          "faces": [{"i": f["i"], "kind": f["kind"], "area": round(f["area"], 3), "box": f["box"],
                     **({"n": np.round(f["n"], 5).tolist(), "axis": f["axis"], "pos": f["pos"]} if f["kind"] == "plane" else {}),
@@ -770,6 +830,12 @@ def summary(S):
                 L.append("      %-10s %-7s at %s  box %s  axis %s%s" % (
                     c["id"], c["side"], c["center"], c["box"], c["axes"] or "-",
                     "  via " + ",".join(v for v in c["via"] if v != f["name"]) if c["via"] != [f["name"]] else ""))
+    if S.get("thin_faces"):
+        L.append("THIN FACES (%d): strips narrower than thin_face_mm that no fillet/chamfer explains. They print as a double "
+                 "line; usually a sketch end that misses a face. Ask the user (model fix) or dimension them" % len(S["thin_faces"]))
+        for t in S["thin_faces"]:
+            L.append("      face %-4d %-5s width %s x %s  by %s  at %s  next to %s" % (
+                t["face"], t["kind"], _n(t["width"]), _n(t["length"]), t["feature"], t["center"], ", ".join(t["neighbours"])))
     L.append("FEATURES " + ", ".join("%s(%s)" % (f["name"], f["type"]) for f in S["features"]))
     return "\n".join(L)
 
