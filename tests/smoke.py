@@ -1,0 +1,94 @@
+"""End-to-end smoke test (needs SolidWorks). About 10-15 minutes.
+
+    python tests/smoke.py [--fresh-home]
+
+--fresh-home runs with an empty user profile folder for the skill (no preferences.md, no template
+cache), like a first install. Outputs go to %TEMP%/claudedrawing/smoke_out; the user's preferences,
+parts and SolidWorks session are not touched.
+Checks: demo parts match their spec volume; bracket and flange drawings build with 0 MISMATCH,
+0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners;
+a simulated PDF markup changes only the marked callout in v2.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+S = os.path.join(ROOT, "scripts")
+TMP = os.path.join(tempfile.gettempdir(), "claudedrawing")
+PARTS = os.path.join(TMP, "smoke_parts")
+OUT = os.path.join(TMP, "smoke_out")
+env = dict(os.environ, PYTHONUTF8="1", CLAUDEDRAWING_OUTPUT_DIR=os.path.join(OUT, "{part}"))
+if "--fresh-home" in sys.argv:
+    home = os.path.join(TMP, "smoke_home")
+    shutil.rmtree(home, ignore_errors=True)
+    os.makedirs(home)
+    env["USERPROFILE"] = home
+    env["HOME"] = home
+results = []
+
+
+def run(*args, ok_codes=(0,)):
+    p = subprocess.run([sys.executable, *args], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    out = (p.stdout or "") + (p.stderr or "")
+    if p.returncode not in ok_codes:
+        print(out[-3000:])
+        raise SystemExit("FAILED: %s (exit %d)" % (" ".join(os.path.basename(a) for a in args), p.returncode))
+    return out
+
+
+def check(name, cond, detail=""):
+    results.append((name, bool(cond), detail))
+    print("[%s] %s %s" % ("PASS" if cond else "FAIL", name, detail), flush=True)
+
+
+shutil.rmtree(OUT, ignore_errors=True)
+print(run(os.path.join(ROOT, "examples", "make_demo_parts.py"), PARTS)[-400:])
+sys.path.insert(0, S)
+
+for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "build_demo_flange.py")):
+    out = run(os.path.join(S, "survey.py"), os.path.join(PARTS, part + ".SLDPRT"))
+    work = [l.split("->", 1)[1].strip() for l in out.splitlines() if l.startswith("job")][0]
+    work = os.path.dirname(work)
+    run(os.path.join(ROOT, "examples", build), work)
+    run(os.path.join(S, "finalize.py"), work, "--keep-sw", ok_codes=(0, 1))
+    rep = json.load(open(os.path.join(work, "report.json"), encoding="utf-8"))
+    check(part + " part untouched", rep["part_untouched"])
+    check(part + " 0 MISMATCH", rep["mismatch"] == 0 and rep["lookup_failures"] == 0, "%s/%s" % (rep["mismatch"], rep["lookup_failures"]))
+    check(part + " 0 layout issues", not rep["layout_issues"], str([i["texts"] for i in rep["layout_issues"]])[:200])
+    check(part + " coverage complete", rep["coverage"]["missing_total"] == 0, str(rep["coverage"]["positions"])[:200])
+    if part == "demo_bracket":
+        kinds = [i["kind"] for i in rep["cnc"]["issues"]]
+        check("bracket CNC finds 4 sharp + 4 small R", kinds.count("sharp_corner") == 4 and kinds.count("small_radius") == 4, str(kinds))
+        bracket_work, bracket_pdf = work, rep["pdf"]
+    else:
+        check("flange CNC clean", not rep["cnc"]["issues"])
+
+# ---- markup loop on the bracket: circle the 2x Ø5.5 callout and ask to move it
+inv = json.load(open(os.path.join(bracket_work, "inventory.json"), encoding="utf-8"))
+target = next(i for i in inv["items"] if i["type"] == "dim" and i.get("dim_type") == 6 and abs(i["value"] - 5.5) < 0.01)
+b = target["box"]
+marked = os.path.join(TMP, "smoke_marked.pdf")
+run(os.path.join(ROOT, "tests", "fake_markup.py"), bracket_pdf, marked, "%f,%f,%f,%f|이 콜아웃을 아래로 옮겨 주세요" % (b[0] - 3, b[1] - 3, b[2] + 3, b[3] + 3))
+out = run(os.path.join(S, "revise.py"), "start", marked)
+w2 = [l.split(":", 1)[1].strip() for l in out.splitlines() if l.startswith("next version job")][0]
+mk = json.load(open(os.path.join(w2, "markup.json"), encoding="utf-8"))
+names = [(a["view"], a["name"]) for a in mk["regions"][0]["annotations"]]
+check("markup finds the circled callout", (target["view"], target["name"]) in names, str(names))
+edit = os.path.join(w2, "revise_edit.py")
+open(edit, "w", encoding="utf-8").write(
+    "import sys\nsys.path.insert(0, %r)\nimport job as jobmod\nfrom drawlib import Drawing\n"
+    "D = Drawing(jobmod.load_job(sys.argv[1]), edit=True)\nD.move_ann(%r, %r, (140, 151))\nD.save()\n" % (S, target["view"], target["name"]))
+run(edit, w2)
+out = run(os.path.join(S, "revise.py"), "finish", w2, ok_codes=(0, 1))
+diff = json.load(open(os.path.join(w2, "revision_diff.json"), encoding="utf-8"))
+check("v2: marked callout changed", len(diff["changed_inside"]) >= 1)
+check("v2: nothing outside the mark changed", not diff["changed_outside"] and not diff["removed_outside"], str(diff["changed_outside"])[:200])
+
+run(os.path.join(S, "swconn.py"), "finish")
+bad = [r for r in results if not r[1]]
+print("\n%d checks, %d failed" % (len(results), len(bad)))
+sys.exit(1 if bad else 0)

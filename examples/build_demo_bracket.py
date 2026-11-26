@@ -1,0 +1,94 @@
+"""Example per-part build script (what Claude writes for each part), for demo_bracket.SLDPRT.
+
+    python build_demo_bracket.py <job dir>
+
+Prismatic part -> one face datum per direction (A: bottom Z=0, B: left X=0, C: front Y=0) and
+parallel (baseline) position dims from those faces, as preferences.md asks.
+Views (third angle, A3, 1:1): front = looking at the Y=0 face (sheet x = +X, y = +Z), top above it, iso.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import job as jobmod
+from drawlib import Drawing
+
+job = jobmod.load_job(sys.argv[1])
+D = Drawing(job, need=(330, 230))
+P = D.prefs
+
+# ---------------------------------------------------------------- views
+F = D.base_view(sheet_x="+x", sheet_y="+z", at=(110, 112), scale=1)     # front: X right, Z up
+T = D.projected(F, at=(110, 212))                                        # top: X right, Y up
+I = D.iso(at=(335, 200), scale=0.6)
+S, ST = D.S, (lambda p: D.S(T, p))
+x0 = S(F, (0, 0, 0))[0]
+
+# ---------------------------------------------------------------- front view (X, Z)
+Z0 = D.L(F, "z", 0, "x", 50, y=0)            # bottom edge (datum A)
+X0 = D.L(F, "x", 0, "z", 20)                 # left silhouette (tangent edge of the R5 round)
+Z30 = D.L(F, "z", 30, "x", 50)
+Z18 = D.L(F, "z", 18, "x", 10)
+X95 = D.L(F, "x", 95, "z", 5)
+X120 = D.L(F, "x", 120, "z", 10)
+H5 = D.circle(F, 2.5, (60, 0, 15))
+yb = S(F, (0, 0, 0))[1]
+D.positions(F, (X0, (0, 0, 0)), [(H5, (60, 0, 15), 60), (X95, (95, 0, 30), 95), (X120, (120, 0, 0), 120)],
+            first=yb - 8, step=-7, tag="front X", kind="h")
+xr = S(F, (120, 0, 0))[0]
+D.positions(F, (Z0, (0, 0, 0)), [(H5, (60, 0, 15), 15), (Z18, (120, 0, 18), 18), (Z30, (0, 0, 30), 30)],
+            first=xr + 10, step=10, tag="front Z", kind="v")
+D.hole_call(F, H5, (S(F, (60, 0, 15))[0] + 16, S(F, (60, 0, 15))[1] + 8), 1, 5, thru=False, depth=10)
+
+# ---------------------------------------------------------------- top view (X, Y)
+X0t = D.L(T, "x", 0, "y", 20)
+Y0t = D.L(T, "y", 0, "x", 50)
+c = {k: D.circle(T, r, p) for k, r, p in (("h1", 3.3, (8, 8, 30)), ("h2", 3.3, (8, 72, 30)), ("h3", 3.3, (107.5, 8, 18)),
+                                         ("h4", 3.3, (107.5, 72, 18)), ("cb1", 2.75, (40, 10, 30)), ("cb2", 2.75, (40, 70, 30)))}
+P1L, P1B = D.L(T, "x", 15, "y", 20), D.L(T, "y", 20, "x", 30)
+P1R, P1T = D.L(T, "x", 65, "y", 20), D.L(T, "y", 60, "x", 30)
+P2L, P2B, P2R, P2T = D.L(T, "x", 70, "y", 10), D.L(T, "y", 25, "x", 10), D.L(T, "x", 88, "y", 10), D.L(T, "y", 43, "x", 10)
+SLL, SLB, SLR, SLT = D.L(T, "x", 72, "y", 5), D.L(T, "y", 52, "x", 10), D.L(T, "x", 86, "y", 5), D.L(T, "y", 60, "x", 10, z=30)
+yt0, yt1 = ST((0, 0, 0))[1], ST((0, 80, 0))[1]
+D.positions(T, (X0t, (0, 0, 30)), [(c["h1"], (8, 8, 30), 8), (P1L, (15, 30, 30), 15), (c["cb1"], (40, 10, 30), 40),
+                                   (P2L, (70, 30, 30), 70), (SLL, (72, 55, 30), 72)],
+            first=yt0 - 8, step=-7, tag="top X", kind="h")
+D.positions(T, (X0t, (0, 0, 30)), [(c["h4"], (107.5, 72, 18), 107.5)], first=yt1 + 8, step=7, tag="top X", kind="h")
+xt1 = ST((120, 0, 0))[0]
+Y80 = D.L(T, "y", 80, "x", 50)
+D.positions(T, (Y0t, (0, 0, 30)), [(c["h1"], (8, 8, 30), 8), (c["cb1"], (40, 10, 30), 10), (P1B, (30, 20, 30), 20),
+                                   (P2B, (75, 25, 30), 25), (SLB, (75, 52, 30), 52), (c["cb2"], (40, 70, 30), 70),
+                                   (c["h2"], (8, 72, 30), 72), (Y80, (50, 80, 30), 80)],
+            first=xt1 + 10, step=10, tag="top Y", kind="v")
+# feature sizes (local, inside / next to the feature)
+D.dim(T, P1L, P1R, (ST((40, 0, 0))[0], ST((0, 56, 0))[1]), "P1 50", "h", 50)
+D.dim(T, P1B, P1T, (ST((19, 0, 0))[0], ST((0, 40, 0))[1]), "P1 40", "v", 40)
+D.dim(T, P2L, P2R, (ST((79, 0, 0))[0], ST((0, 39, 0))[1]), "P2 18", "h", 18)
+D.dim(T, P2B, P2T, (ST((84, 0, 0))[0], ST((0, 34, 0))[1]), "P2 18", "v", 18)
+D.dim(T, SLL, SLR, (ST((79, 0, 0))[0], ST((0, 64, 0))[1]), "slot 14", "h", 14)
+D.dim(T, SLB, SLT, (ST((92, 0, 0))[0], ST((0, 56, 0))[1]), "slot 8", "v", 8)
+D.radius_call(T, D.A(T, 6, x=59, y=54), (ST((50, 0, 0))[0], ST((0, 47, 0))[1]), 4, 6, below="포켓 DP 10")
+D.lnote(T, P2T, "포켓 DP 8", (ST((70, 0, 0))[0] + 2, ST((0, 49, 0))[1]), "P2 depth")
+D.radius_call(T, D.A(T, 0.5, x=85.5, y=59.5), (ST((107.5, 0, 0))[0], ST((0, 64, 0))[1]), 4, 0.5, below="슬롯 DP 6")
+D.hole_call(T, c["h3"], (ST((107.5, 0, 0))[0] + 14, yt0 - 8), 4, 6.6)
+D.hole_call(T, c["cb1"], (ST((42, 0, 0))[0], ST((0, 30, 0))[1]), 2, 5.5, cbore=(9.5, 5.4))   # text inside pocket P1
+D.radius_call(T, D.A(T, 5, x=5, y=75), (ST((-12, 0, 0))[0], ST((0, 86, 0))[1]), 2, 5)
+
+# ---------------------------------------------------------------- datums
+L = P.get("datum_letters", ["A", "B", "C"])
+if P.get("datum_symbols", True):
+    D.datum_tag(F, Z0, L[0], (S(F, (128, 0, 0))[0], yb - 8))
+    D.datum_tag(F, X0, L[1], (x0 - 14, S(F, (0, 0, 22))[1]))
+    D.datum_tag(T, Y0t, L[2], (ST((-12, 0, 0))[0], yt0 - 7))
+
+# ---------------------------------------------------------------- title, notes, save
+mat = "AL6061-T6"
+D.title({"도명": "DEMO BRACKET", "재질": mat, "단위": "mm", "열처리": "-"}, scale="1:1")
+D.notes(["주석",
+         "1. 가공부 일반공차 KS B ISO 2768-f",
+         "2. 지시하지 않은 모따기 및 모깎기",
+         "   - 모따기 C0.15 이하, 모깎기 R0.15 이하",
+         "3. 재질 : " + mat,
+         "4. 위치 치수 기준: 데이텀 %s(바닥), %s(왼쪽 면), %s(앞면)" % tuple(L[:3]),
+         "5. 미기입 형상은 3D 모델 기준"])
+D.save()
