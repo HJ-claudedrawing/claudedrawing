@@ -22,6 +22,8 @@ SolidWorks 2025 SP5 한국어판, Python 3.12 + pywin32에서 확인했다. 대�
 | 4개 구멍 직사각형 배치를 P.C.D로 오인 | 등간격이거나 중심이 원형 형상의 축일 때만 P.C.D |
 | 구멍 바닥·카운터보어 바닥이 일반 평면 위치에 섞임 | 구멍 축 안의 평면은 `hole_faces`로 분리 |
 | `GetMaterialPropertyName2` 형식 불일치 | early-bound `IPartDoc`으로 호출 |
+| 같은 구멍 묶음이 2개 + 1개로 쪼개짐 | 축 벡터에 `-0.0`이 섞여 json 키가 달라짐 → `np.round(ax, 4) + 0.0` |
+| 부분 원호 위 구멍(예: 틸트 축 둘레 45° 간격 4개)이 P.C.D로 안 잡힘 | 중심을 구멍 무게중심이 아니라 평행한 원통면(R ≥ 5, 부분 원통 포함) 축에서 찾고, 가장 큰 간격 하나를 뺀 나머지가 같으면 부분 원호 등간격으로 인정 |
 
 ## 뷰
 
@@ -47,6 +49,8 @@ SolidWorks 2025 SP5 한국어판, Python 3.12 + pywin32에서 확인했다. 대�
 | 스케치 점과 모델 모서리 사이 치수 실패, 혼합 선택 불안정 | 뷰 스케치 요소끼리 치수(가상 꼭짓점은 점 + 보조선) |
 | 데이텀을 치수에 붙이면 위치 x가 0으로 고정됨 | 치수를 `SelectByID2(GetNameForSelection(), "DIMENSION", x, 치수선 y)`로 선택한 뒤 `InsertDatumTag2`. 붙는 x = 선택 x |
 | `Annotation.Select3(False, None)` 형식 불일치 | `Select3(False, EDV())` |
+| 가로/세로 치수 글자를 지정한 x(또는 y)에 두어도 가운데로 돌아감(중심선이 글자를 관통) | 만든 뒤 `GetAnnotation().SetPosition2(x, y, 0)` (`dim(..., text_at=True)`) |
+| 두 치수를 같은 열에 이어 두면(4 + 10) 작은 치수의 바깥 화살표 꼬리가 옆 치수 글자를 관통 | 작은 치수는 한 열 옆으로 |
 
 ## 노트·표제란
 
@@ -57,6 +61,8 @@ SolidWorks 2025 SP5 한국어판, Python 3.12 + pywin32에서 확인했다. 대�
 | 노트가 시트 밖(음수)에 생김 | 뷰 스케치가 활성 상태였음 → `ActivateSheet` 후 `InsertNote` |
 | `InsertNote` 기준점이 왼쪽 위가 아님 | `GetExtent`로 실제 상자를 읽고 보정 |
 | 표제란이 파트 속성(`$PRPSHEET`)을 읽어서, 파트를 안 고치면 SLDDRW를 다시 열 때 빈칸 | `EditTemplate`에서 시트 형식 노트 링크를 `$PRP:`로 바꾸고 도면 사용자 정의 속성에 값 저장(`title()`) |
+| 링크를 바꾸면 파트에 있던 값(예: 작성부서)이 사라짐 | 파트 사용자 정의 속성을 모두 도면 속성으로 복사. late-bound `Get6`는 형식 불일치(출력 인자) → `E(cpm, "ICustomPropertyManager").Get6(name, False)` = (상태, 원문, 해석값, …) |
+| 도명이 길면 표제란 밖으로 넘침 | 짧게(배치 검사 `text-outside-frame`로 잡힘) |
 | 척도 칸 위치를 API로 못 찾음(라벨이 벡터 글꼴) | 단위·중량 칸 간격으로 추정, 또는 선호 `scale_note_xy` |
 
 ## PDF

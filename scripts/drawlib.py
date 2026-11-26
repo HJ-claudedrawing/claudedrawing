@@ -232,6 +232,13 @@ class Drawing:
         self.sheet()
         return v
 
+    def place(self, v, at):
+        """unalign a view and move it so that its outline centre is at `at` (sheet mm); e.g. a section
+        view that SolidWorks lined up with its parent but that belongs elsewhere on the sheet"""
+        o = self.outline(v)
+        pos = np.array(G(v, "Position")) * 1000
+        self.move(v, (pos[0] + at[0] - (o[0] + o[2]) / 2, pos[1] + at[1] - (o[1] + o[3]) / 2), unalign=True)
+
     def move(self, v, at, unalign=False):
         if unalign:
             try:
@@ -362,9 +369,11 @@ class Drawing:
 
     # ------------------------------------------------------------------ dimensions
     def dim(self, v, e1, e2, at, label, kind="h", expect=None, prefix=None, suffix=None, below=None, above=None, prec2=None,
-            covers=None, arc=("center", "center")):
+            covers=None, arc=("center", "center"), text_at=False):
         """kind: h | v | lin | ang | rad | dia. `covers` = list of coverage tags this dimension satisfies (optional).
-        arc: where a linear dim ends on a circle: 'center' (default; SolidWorks otherwise picks min/max at random) | 'min' | 'max'."""
+        arc: where a linear dim ends on a circle: 'center' (default; SolidWorks otherwise picks min/max at random) | 'min' | 'max'.
+        text_at: SolidWorks centres the text of a linear dim between its extension lines whatever x/y `at` has;
+        True moves the text to `at` (e.g. off a centre line that runs through the middle)."""
         try:
             G(self.d, "ClearSelection2", True)
             if e1 is None:
@@ -392,6 +401,8 @@ class Drawing:
                     except Exception:
                         pass
                 G(self.d, "EditRebuild3")
+                if text_at:
+                    G(G(dd, "GetAnnotation"), "SetPosition2", at[0] / 1000, at[1] / 1000, 0)
             val = G(dm, "SystemValue")
             val = math.degrees(val) if kind == "ang" else val * 1000
             if prec2 or (prec2 is None and kind != "ang" and abs(val * 10 - round(val * 10)) > 0.002):
@@ -437,9 +448,37 @@ class Drawing:
                 at = (first + k * step, (self.S(v, p0)[1] + self.S(v, p)[1]) / 2)
             self.dim(v, e0, e, at, "%s %s" % (tag, exp), kind, exp)
 
-    def positions(self, v, datum, items, first, step, tag, kind, style=None):
-        """position dims in the user's preferred style (preferences dim_style: baseline | chain)"""
-        style = style or self.prefs.get("dim_style", "baseline")
+    def positions(self, v, datum, items, first, step, tag, kind, style=None, other=None, max_stack=None):
+        """position dims in the user's preferred style (preferences dim_style: mixed | baseline | chain).
+        mixed: measured from the datum, but each dim goes on the side of the view nearer to its feature
+        (`first` = column/row on one side, `other` = on the opposite side, mirrored about the view if not
+        given), at most `max_stack` (prefs, default 3) parallel dims per side; the rest on that side are
+        chained from the previous feature in one extra column/row. Feature-local sizes and pitches are
+        not position dims: give them with dim() next to the feature."""
+        style = style or self.prefs.get("dim_style", "mixed")
+        if style == "mixed":
+            ms = max(1, int(max_stack or self.prefs.get("max_stack", 3)))
+            o = self.outline(v)
+            i = 0 if kind == "v" else 1                    # sheet axis that separates the two sides
+            lo, hi = (o[0], o[2]) if kind == "v" else (o[1], o[3])
+            mid = (lo + hi) / 2
+            if other is None:
+                other = lo - (first - hi) if first > mid else hi + (lo - first)
+            sides = {True: (first, step, []), False: (other, -step, [])}
+            first_is_high = first > mid
+            for it in items:
+                high = self.S(v, it[1])[i] > mid
+                sides[high == first_is_high][2].append(it)
+            for f0, st, its in sides.values():
+                its.sort(key=lambda it: abs(it[2]))
+                if its[:ms]:
+                    self.baseline(v, datum, its[:ms], f0, st, tag, kind)
+                if its[ms:]:
+                    prev = its[ms - 1]
+                    seq = [(prev[0], prev[1], None)] + [(e, p, round(abs(x) - abs(q[2]), 4))
+                                                       for q, (e, p, x) in zip(its[ms - 1:], its[ms:])]
+                    self.chain(v, seq, f0 + ms * st, tag, kind)
+            return
         if style == "chain":
             seq = [(datum[0], datum[1], None)]
             prev = 0.0
@@ -644,17 +683,17 @@ class Drawing:
         part_props = {}
         try:
             cpm = G(G(self.md, "Extension"), "CustomPropertyManager", "")
+            C = E(cpm, "ICustomPropertyManager")              # late-bound Get6 fails (out parameters)
             for nmn in (G(cpm, "GetNames") or []):
-                r = cpm.Get6(nmn, False, "", "", False, False)
+                r = C.Get6(nmn, False)                         # (status, raw, resolved, was_resolved, linked)
                 part_props[nmn] = r[2] if isinstance(r, (tuple, list)) else str(r)
-        except Exception:
-            pass
+        except Exception as ex:
+            self.log("  title: part properties not read:", ex)
         mp = G(G(self.md, "Extension"), "CreateMassProperty2")
         mp.UseSystemUnits = True
-        vals = {}
-        for f in self.tinfo.get("fields", []):
-            if f["source"] == "model" and part_props.get(f["name"]):
-                vals[f["name"]] = part_props[f["name"]]
+        # every part property is copied (resolved value) so that relinked fields keep showing what the
+        # template showed before (e.g. the department); the caller's values win
+        vals = {k: v for k, v in part_props.items() if v not in (None, "")}
         vals.update({k: v for k, v in values.items() if v is not None})
         if "중량" not in values and any(f["name"] == "중량" for f in self.tinfo.get("fields", [])):
             vals["중량"] = "%.2fkg" % float(G(mp, "Mass"))

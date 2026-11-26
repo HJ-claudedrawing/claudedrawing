@@ -18,9 +18,10 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 S = os.path.join(ROOT, "scripts")
-TMP = os.path.join(tempfile.gettempdir(), "claudedrawing")
-PARTS = os.path.join(TMP, "smoke_parts")
-OUT = os.path.join(TMP, "smoke_out")
+TMP = os.path.join(tempfile.gettempdir(), "claudedrawing", "smoke_run")   # own folder: never touches other demo parts
+PARTS = os.path.join(TMP, "parts")
+OUT = os.path.join(TMP, "out")
+os.makedirs(TMP, exist_ok=True)
 env = dict(os.environ, PYTHONUTF8="1", CLAUDEDRAWING_OUTPUT_DIR=os.path.join(OUT, "{part}"))
 if "--fresh-home" in sys.argv:
     home = os.path.join(TMP, "smoke_home")

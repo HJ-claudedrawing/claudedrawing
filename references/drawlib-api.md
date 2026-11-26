@@ -22,7 +22,8 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.iso(at, scale)` | 등각 |
 | `D.section(parent, p0, p1, at, "A", up="+z")` | p0→p1 절단선(모델 mm). `up`을 주면 뒤집힌 단면을 자동으로 바로잡는다 |
 | `D.detail(parent, center, r, at, scale, "C")` | 상세도(원 중심·반지름은 모델 mm) |
-| `D.move(view, at, unalign=False)` | 뷰 이동 |
+| `D.move(view, at, unalign=False)` | 뷰 이동 (`at` = 뷰 원점) |
+| `D.place(view, at)` | 정렬을 풀고 외곽 중심을 `at`에 맞춤 (단면을 다른 자리에 둘 때) |
 | `D.axes(view)` | 시트 (가로, 세로)가 어느 모델 축인지. 예: `('+x', '+z')` |
 | `D.outline(view)` | 뷰 외곽 [x0, y0, x1, y1] 시트 mm |
 
@@ -42,8 +43,8 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 
 | 함수 | 결과 |
 |---|---|
-| `D.dim(v, e1, e2, at, "label", kind, expect)` | kind: `h` 가로, `v` 세로, `lin` 정렬, `ang` 각도, `rad`, `dia`. `prefix/suffix/below/above` 문구. 원에 걸린 선형 치수는 자동으로 **중심 기준**(`arc=("min","max")`로 바꿀 수 있음) |
-| `D.positions(v, (datum_e, datum_pt), [(e, pt, 거리), ...], first, step, tag, "h"/"v")` | 데이텀 기준 위치 치수. 선호 `dim_style`대로 병렬/직렬 |
+| `D.dim(v, e1, e2, at, "label", kind, expect)` | kind: `h` 가로, `v` 세로, `lin` 정렬, `ang` 각도, `rad`, `dia`. `prefix/suffix/below/above` 문구. 원에 걸린 선형 치수는 자동으로 **중심 기준**(`arc=("min","max")`로 바꿀 수 있음). SolidWorks는 선형 치수 글자를 가운데로 되돌리므로, 중심선을 피해 옮기려면 `text_at=True` |
+| `D.positions(v, (datum_e, datum_pt), [(e, pt, 거리), ...], first, step, tag, "h"/"v", other=None, max_stack=None)` | 데이텀 기준 위치 치수. 선호 `dim_style`(기본 mixed): 각 치수를 `pt`가 가까운 쪽(`first` 쪽 / `other` 쪽, 없으면 뷰 반대편 대칭 위치)으로 보내고, 한쪽 `max_stack`개 초과분은 직렬로 이음. `style="baseline"`으로 강제 가능 |
 | `D.baseline(...)`, `D.chain(...)` | 방식을 직접 고를 때 |
 | `D.hole_call(v, circle, at, n, dia, thru=True, depth=None, cbore=(d, dp), csk=(d, ang), pcd=(PCD, 피치각), both_sides=False)` | `8x Ø4.5 관통` / `4x Ø5 DP 10` / `⌴ Ø8 ↧ 4.4` / `P.C.D: Ø70, 120°` |
 | `D.radius_call(v, arc, at, n, r, below="포켓 DP 10")` | `4x R6` (+ 아래 줄) |

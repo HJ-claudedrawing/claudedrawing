@@ -277,8 +277,9 @@ def hole_sets(stacks, round_axes=()):
         sig, flip = _signature(st)
         ax = _canon(st["ax"])
         entry_dir = (-1 if flip else 1) * np.sign(np.dot(st["ax"], ax))   # +1: entry at the 'lo' end
-        key = json.dumps([sig, list(np.round(ax, 4))], sort_keys=True)
-        s = sets.setdefault(key, {"sig": sig, "axis": np.round(ax, 4).tolist(), "axis_name": geom.principal(ax)[0],
+        axr = np.round(ax, 4) + 0.0                                         # + 0.0: no '-0.0' in the key
+        key = json.dumps([sig, axr.tolist()], sort_keys=True)
+        s = sets.setdefault(key, {"sig": sig, "axis": axr.tolist(), "axis_name": geom.principal(ax)[0],
                                   "holes": []})
         entry_s = st["hi"] if flip else st["lo"]
         c_entry = st["line"] + st["ax"] * entry_s
@@ -312,22 +313,38 @@ def pcd(s, round_axes=()):
     ax = np.array(s["axis"], float)
     pts = np.array([h["line"] for h in s["holes"]])
     pts = pts - np.outer(pts @ ax, ax)
-    c = pts.mean(axis=0)
-    r = np.linalg.norm(pts - c, axis=1)
-    if r.std() > TOL or r.mean() < 1:
-        return None
+    # candidate centres: axes of round features parallel to the holes (a partial arc of holes is not
+    # centred on its centroid), then the centroid
+    cands = []
+    for a, q in round_axes:
+        if abs(abs(np.dot(a, ax)) - 1) < 1e-4:
+            q = np.asarray(q, float)
+            cands.append((True, q - np.dot(q, ax) * ax))
+    cands.append((False, pts.mean(axis=0)))
     u, w = _perp_basis(ax)
-    ang = np.sort(np.degrees(np.arctan2((pts - c) @ w, (pts - c) @ u)) % 360)
-    pitch = np.diff(np.concatenate([ang, [ang[0] + 360]]))
-    equal = bool(pitch.std() < 0.01)
-    on_axis = any(abs(abs(np.dot(a, ax)) - 1) < 1e-4 and np.linalg.norm((c - q) - np.dot(c - q, ax) * ax) < 0.02
-                  for a, q in round_axes)
-    if not (equal or on_axis):
-        return None
-    return {"type": "pcd", "pcd": round(2 * r.mean(), 4), "center": np.round(c, 4).tolist(),
-            "angles": np.round(ang, 3).tolist(), "equal_pitch": equal, "centre_on_round_feature": on_axis,
-            "pitch": round(float(pitch.mean()), 3), "ref_axis": np.round(u, 3).tolist(),
-            "note": "" if on_axis else "equal spacing but the centre is not a round feature: could also be a square grid"}
+    for on_axis, c in cands:
+        r = np.linalg.norm(pts - c, axis=1)
+        if r.std() > TOL or r.mean() < 1:
+            continue
+        ang = np.sort(np.degrees(np.arctan2((pts - c) @ w, (pts - c) @ u)) % 360)
+        gaps = np.diff(np.concatenate([ang, [ang[0] + 360]]))
+        equal = bool(gaps.std() < 0.01)
+        partial = False
+        if not equal and len(ang) >= 3:                      # equal pitch over part of the circle
+            k = int(np.argmax(gaps))
+            inner = np.delete(gaps, k)
+            if inner.std() < 0.01 and gaps[k] > inner.mean() + 0.01:
+                partial = True
+                ang = np.roll(ang, -(k + 1))
+                gaps = inner
+        if not (equal or partial or on_axis):
+            continue
+        return {"type": "pcd", "pcd": round(2 * r.mean(), 4), "center": np.round(c, 4).tolist(),
+                "angles": np.round(ang, 3).tolist(), "equal_pitch": equal or partial, "partial_arc": partial,
+                "centre_on_round_feature": on_axis,
+                "pitch": round(float(gaps.mean()), 3), "ref_axis": np.round(u, 3).tolist(),
+                "note": "" if on_axis else "equal spacing but the centre is not a round feature: could also be a square grid"}
+    return None
 
 
 # ----------------------------------------------------------------------------- other features
@@ -506,7 +523,8 @@ def run(job, png=False):
     faces = geom.read_faces(body)
     cyls = merge_cylinders(faces)
     stacks = hole_stacks(faces, cyls)
-    round_axes = [(f["ax"], f["org"]) for f in faces if f["kind"] == "cyl" and f["full"]]
+    # axes of round features (full cylinders, and arcs of R >= 5 such as a yoke's concentric profile)
+    round_axes = [(f["ax"], f["org"]) for f in faces if f["kind"] == "cyl" and (f["full"] or f.get("r", 0) >= 5)]
     hsets = hole_sets(stacks, round_axes)
     internal, rounds = radii(faces, cyls)
     hf = hole_faces(faces, stacks)

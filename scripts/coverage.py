@@ -218,6 +218,7 @@ def check(S, I, waivers=(), prefs=None):
                 datums[i] = [min(p for p, _ in req[i])]
                 report["notes"].append("no datum on %s; using the lowest position %s" % (a, _num(datums[i][0])))
         conn = set(round(x, 2) for x in datums[i])
+        mids = set()                    # centres of located features (both ends known): symmetry lines
         changed = True
         while changed:
             changed = False
@@ -226,9 +227,11 @@ def check(S, I, waivers=(), prefs=None):
                 if (k1 in conn) != (k2 in conn):
                     conn |= {k1, k2}
                     changed = True
-                elif k1 not in conn and round((c1 + c2) / 2, 2) in conn:
-                    conn |= {k1, k2}
+                elif k1 not in conn and (round((c1 + c2) / 2, 2) in conn or round((c1 + c2) / 2, 2) in mids):
+                    conn |= {k1, k2}    # symmetric about a located coordinate or a located feature's centre
                     changed = True
+                if k1 in conn and k2 in conn and k1 != k2:
+                    mids.add(round((c1 + c2) / 2, 2))
         miss = []
         for p, what in req[i]:
             if round(p, 2) in conn:
@@ -249,8 +252,10 @@ def check(S, I, waivers=(), prefs=None):
         rvals.setdefault(round(r["r"], 3), 0)
         rvals[round(r["r"], 3)] += 1
     rdims = [d["value"] for d in dims if d.get("dim_type") == 5]
+    rdims += [d["value"] / 2 for d in dims if d.get("dim_type") == 6]          # a Ø callout defines R = Ø/2 too
     for r, cnt in sorted(rvals.items()):
-        ok = any(abs(x - r) < TOL for x in rdims) or re.search(r"R\s*%s(?![\d.])" % re.escape(_num(r)), alltext)
+        ok = any(abs(x - r) < TOL for x in rdims) or re.search(r"R\s*%s(?![\d.])" % re.escape(_num(r)), alltext) \
+            or re.search(r"Ø\s*%s(?![\d.])" % re.escape(_num(2 * r)), alltext)
         what = "R%s" % _num(r)
         if not ok and what in waived:
             report["waived"].append({"what": what, "reason": waived[what]})
