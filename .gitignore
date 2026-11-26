@@ -1,0 +1,26 @@
+# CAD and output files never belong in this repository (company parts, drawings, templates)
+*.SLDPRT
+*.sldprt
+*.SLDASM
+*.sldasm
+*.SLDDRW
+*.slddrw
+*.DRWDOT
+*.drwdot
+*.drwdot
+*.slddrt
+*.prtdot
+*.asmdot
+*.step
+*.STEP
+*.stp
+*.pdf
+*.png
+~$*
+
+# runtime state
+sw_pid.txt
+*.log
+__pycache__/
+*.pyc
+.venv/
