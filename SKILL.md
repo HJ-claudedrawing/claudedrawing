@@ -1,0 +1,116 @@
+---
+name: claudedrawing
+description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)을 작성하고, 사용자가 PDF에 표시한 수정 사항만 골라 반영한다. 파트는 읽기 전용으로만 열고, 사용자의 도면 템플릿과 선호 설정(preferences.md)을 따른다. 데이텀 기준 치수, 구멍 주기(8x Ø4.5 관통, ⌴ Ø8 ↧ 4.4, P.C.D), 치수 누락 검사, 가공 불가 내부 R 빨간 원 표시, PDF 인쇄까지 한다. "도면 그려줘", "가공도 작성", "drawing for this part", "이 PDF에 표시한 데 고쳐줘" 같은 요청에 쓴다.
+---
+
+# claudedrawing: SolidWorks 가공 도면 스킬
+
+이 스킬은 버튼 하나로 도면을 찍어 내는 도구가 아니다. **Claude가 파트를 조사하고, 파트마다 빌드 스크립트를 쓰고, 검사기를 돌려 문제가 0이 될 때까지 고치는 작업 방식**과 그 도구 묶음이다. 모든 스크립트는 `scripts/`에 있고, 아래 순서대로 쓴다.
+
+`SKILL_DIR` = 이 파일이 있는 폴더. 명령은 `python SKILL_DIR/scripts/<file>.py ...`로 실행한다. 한글이 섞인 출력은 `PYTHONUTF8=1`을 켜고 본다.
+
+## 0. 지켜야 할 규칙
+
+1. **파트를 고치지 않는다.** 파트는 내 SolidWorks 인스턴스에서 읽기 전용으로만 연다. 작업 전후에 SHA-256을 비교한다(`finalize.py`가 확인).
+2. **사용자 SolidWorks 세션에 붙지 않는다.** `swconn.get_sw()`가 별도 `SLDWORKS.exe`를 띄우고 그 PID에만 연결한다. 끝나면 `swconn.py finish`로 내 인스턴스만 닫고, 레지스트리 토글 10을 원래대로 돌린다.
+3. **파일 이름**: `{파트이름}_claudedrawing_v{n}.SLDDRW` / `.pdf`. 버전은 자동으로 올라간다. 기존 파일을 덮어쓰지 않는다.
+4. **템플릿**은 사용자 SolidWorks 설정의 템플릿 폴더에서 고른다(`template.py`). 임의 템플릿을 쓰지 않는다.
+5. **선호 설정을 먼저 읽는다**: `~/.claude/claudedrawing/preferences.md`. 첫 실행 때 기본값에서 복사된다. 위쪽 값은 스크립트가 읽고, 아래 문장 규칙은 Claude가 읽고 지킨다. 사용자가 "앞으로는 ~하게"라고 하면 이 파일을 고친다.
+6. **모르는 값은 지어내지 않는다**: 도번, 수량, 후처리, 공차, 탭 규격은 비워 두고 보고에서 묻는다.
+7. **도면 숫자를 모델과 다르게 고치지 않는다.** 치수 값은 항상 모델에서 온다. 형상을 바꾸라는 요청이면 "모델 수정 필요"로 보고한다.
+
+## 1. 새 도면
+
+```
+python scripts/job.py prefs                                  # 선호 설정 확인 (파일 위치 포함)
+python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조사 -> <work>/survey.json, model_*.png
+```
+- `survey.py` 출력에서 확인할 것:
+  - 구멍 묶음(관통/DP/카운터보어/카운터싱크, 수량, P.C.D)
+  - 내부 R과 외부 라운드
+  - 축마다의 평면 위치
+  - 파트 분류(cylindrical / prismatic / mixed)
+  - 데이텀 후보
+- 렌더 PNG(`model_*.png`)를 직접 보고 형상을 이해한다.
+- 피처 치수와 스케치 선분(`survey.json`의 `features`, `sketches`)은 설계 의도를 보여 준다. 예: 모델의 32.6이 P.C.D 반지름인지 판단하는 데 쓴다.
+
+**데이텀과 치수 방식**은 `references/datum-strategy.md`를 따른다.
+- 원통형: 중심축을 데이텀 A로 두고, 축 방향 길이는 끝면 B에서 잰다. 지름은 Ø, 구멍 위치는 P.C.D와 각도로 준다.
+- 사각 가공품: 방향마다 한쪽 면을 데이텀으로 두고, 위치는 모두 그 면에서 잰다. 기본은 병렬 치수이고 `dim_style`로 바꾼다.
+- 혼합형: 피처 묶음마다 데이텀을 정하고, 보고서에 적는다.
+
+**빌드 스크립트 작성.** `<work>/build.py`를 새로 쓴다. 예시는 `examples/build_demo_bracket.py`(사각), `examples/build_demo_flange.py`(원통)이고, API는 `references/drawlib-api.md`에 있다.
+- 뷰는 `D.base_view(sheet_x="+x", sheet_y="+z", ...)`처럼 축으로 고른다. 이름(정면/윗면)은 템플릿마다 방향이 달라서 쓰지 않는다.
+- 3각법으로 배치한다: 위 = 윗면, 오른쪽 = 우측면. 필요하면 단면(`up="+z"`)이나 상세도를 쓴다.
+- 치수는 `D.positions(...)`로 넣는다. 데이텀에서 시작하고, `dim_style`을 따른다.
+- 크기는 `D.dim`, 구멍은 `D.hole_call`, R은 `D.radius_call`, 탭은 `D.tap_call`, 데이텀은 `D.datum_tag`으로 넣는다.
+- 주기 형식은 `references/callouts.md`와 선호 설정을 따른다.
+- 표제란은 `D.title({...}, scale="1:1")`로 채운다. 파트가 아니라 도면 속성에 쓴다.
+- 주석 블록은 `D.notes([...])`, 저장은 `D.save()`로 한다.
+- 모든 치수에 `expect=` 값을 준다. 로그에 MISMATCH가 나오면 잘못 잡은 모서리다.
+
+```
+python <work>/build.py <work>                                # 빌드 (job 폴더를 인자로)
+python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 검사 + 누락 검사 + CNC 검사 + 파트 해시
+```
+
+## 2. 검사 → 고치기 반복 (0 / 0 / 0이 될 때까지)
+
+`finalize.py` 요약에서 다음 넷이 모두 0이어야 끝난다.
+
+| 항목 | 0이 아니면 |
+|---|---|
+| dimension MISMATCH / lookup failures | 모서리 찾기(`L`, `A`, `circle`) 조건이나 `expect` 값을 고친다 |
+| layout issues | `<work>/issues.png`(빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상 |
+| coverage missing | 빠진 치수·주기를 넣는다. 주석으로 대신했다면 `<work>/waivers.json`에 이유를 적는다 |
+
+- CNC 검사 결과는 실패가 아니다. 사용자에게 알릴 내용이다. PDF에 빨간 원 주석(CNC-1 …)으로 들어간다.
+- 판단 기준은 `references/cnc-rules.md`에 있다. 최소 공구 R과 깊이 비율은 선호 설정에서 읽는다.
+- 마지막에는 `<work>/sheet.png`와 확대 크롭을 **직접 눈으로 본다**:
+  ```
+  python scripts/pdfout.py render <pdf> <png> 200 x0 y0 x1 y1
+  ```
+  자동 검사는 보조 수단이다.
+
+## 3. 보고
+
+사용자에게 다음을 알린다.
+1. 파일 경로(SLDDRW, PDF)
+2. 뷰 구성과 데이텀
+3. 치수 수와 MISMATCH 0
+4. 누락 검사 결과(예외로 둔 항목 포함)
+5. CNC 빨간 원 목록
+6. 비워 둔 칸(도번, 수량, 후처리 등)
+7. 모델 값이 의심스러운 곳. 예: P.C.D가 반지름 값처럼 보이는 경우
+
+끝나면 `python scripts/swconn.py finish`(또는 `--keep-sw` 없이 finalize)로 내 SolidWorks를 닫는다.
+
+## 4. PDF 피드백 반영 (표시한 곳만 수정)
+
+사용자는 PDF 뷰어(Acrobat, Edge 등)에서 **원·사각형·펜으로 표시하고 메모를 단** PDF를 돌려준다. 손글씨 스캔은 지원하지 않는다. 그런 파일이 오면 주석이 없다고 알린다.
+
+```
+python scripts/revise.py start "<표시된.pdf>"     # 표시 읽기 + v(n+1) 복사본 + 수정 전 인벤토리
+```
+- 출력에는 표시(M1, M2 …)마다 메모와, 그 안에 글자가 있는 치수·주기의 (뷰, 이름)이 나온다. 자세한 내용은 `<work>/markup.json`에 있다.
+- `<work>/revise.py`를 쓴다. 표시된 것만 다룬다.
+  ```python
+  D = Drawing(job, edit=True)
+  D.move_ann(view, name, (x, y))
+  D.set_dim_text(view, name, 4, "...")
+  D.delete_ann(view, name)
+  ```
+  새 치수가 필요하면 `D.dim` 같은 생성 함수를 쓴다(뷰는 `D.view("도면뷰2")`). 마지막에 `D.save()`.
+- 메모가 형상 변경이면(예: "R3으로") 도면만 고치지 않는다. 모델 수정이 필요하다고 보고한다.
+
+```
+python scripts/revise.py finish <work>             # 비교 + 인쇄 + 배치 검사
+```
+- `CHANGED OUTSIDE MARKS`가 0이어야 한다. 0이 아니면 표시 밖이 바뀐 것이니 원인을 찾아 되돌린다.
+- 이어서 `finalize.py <work>`로 누락 검사와 CNC 검사를 다시 한다.
+
+## 5. 문제가 생기면
+
+- `references/api-notes.md`: SolidWorks API 함정과 해결법. 예: PDF는 인쇄로 만든다, 원 치수는 중심 기준으로 고정한다, 단면이 뒤집힌다, 데이텀을 치수에 붙인다.
+- 템플릿 분석이 이상하면 `python scripts/template.py info <tpl> --refresh`를 돌린다. 결과는 `~/.claude/claudedrawing/templates.json`에 캐시된다.
+- 내 SolidWorks가 남아 있으면 `python scripts/swconn.py finish`. 사용자 PID는 절대 건드리지 않는다.

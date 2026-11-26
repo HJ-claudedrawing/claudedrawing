@@ -1,0 +1,82 @@
+# SolidWorks API 함정 모음 (확인된 것만)
+
+SolidWorks 2025 SP5 한국어판, Python 3.12 + pywin32에서 확인했다. 대부분 `scripts/`에 이미 반영돼 있다. 새 함정을 만나면 이 표에 추가한다.
+
+## 연결·세션
+
+| 증상 | 해결 |
+|---|---|
+| 사용자 세션에 붙어 작업을 망칠 위험 | `GetActiveObject` 금지. 별도 `SLDWORKS.exe` + ROT `SolidWorks_PID_<pid>` (`swconn.get_sw`) |
+| 두 번째 인스턴스가 "저널 파일을 만들 수 없습니다" 창에서 멈춤 | 내 PID 소유 대화상자만 자동으로 확인(`swconn`) |
+| 치수를 만들 때마다 "수정" 대화상자가 떠서 스크립트가 멈춤 | `SetUserPreferenceToggle(10, False)`. 레지스트리 전역이라 끝나면 원래 값으로(`swconn.finish`) |
+| 일부 멤버가 속성인지 메서드인지 환경마다 다름 | `swconn.G(obj, name, *args)` |
+| 선택 인자에 None을 넣으면 형식 불일치 | `swconn.EDV()` (빈 IDispatch VARIANT) |
+| early-bound 인터페이스 필요(IView, IEdge, IFace2, IDimension …) | `swconn.E(obj, "IView")`. 형식 라이브러리 major = SW 버전(2025 = 33) |
+
+## 파트 조사
+
+| 증상 | 해결 |
+|---|---|
+| 구멍 원통면이 반쪽 두 개로 나뉨 | 같은 축·반지름 조각을 합친 뒤 각도 범위로 완전 원통 판정(`survey.merge_cylinders`) |
+| 테셀레이션이 거칠어 완전 원통을 부분 원통으로 오판 | 최대 각도 간격이 중앙값의 2.5배 이하면 완전 원통 |
+| 4개 구멍 직사각형 배치를 P.C.D로 오인 | 등간격이거나 중심이 원형 형상의 축일 때만 P.C.D |
+| 구멍 바닥·카운터보어 바닥이 일반 평면 위치에 섞임 | 구멍 축 안의 평면은 `hole_faces`로 분리 |
+| `GetMaterialPropertyName2` 형식 불일치 | early-bound `IPartDoc`으로 호출 |
+
+## 뷰
+
+| 증상 | 해결 |
+|---|---|
+| 이름이 "정면"인 뷰가 템플릿마다 방향이 다름(Z-up 템플릿 정면 = Y×Z) | 축으로 고른다: `base_view(sheet_x, sheet_y)`. 맞는 게 없으면 같은 방향 뷰를 `view.Angle`로 회전 |
+| 한국어판에서 `"*Front"`가 None | 이름 후보 목록(`*정면`, `*Front` …)을 차례로 시도 |
+| 단면이 위아래 뒤집힘 | `section(..., up="+z")`가 확인 후 `IDrSection.SetReversedCutDirection`으로 뒤집고, 실제 외곽 중심 기준으로 다시 옮긴다(정렬 해제) |
+| 정렬된 뷰 `Position`이 안 먹음 | `IView.RemoveAlignment()` 후 late-bound `view.Position = VARIANT(VT_ARRAY\|VT_R8, [x, y])` |
+| 척도가 안 바뀜 | `UseSheetScale=False` + `ScaleDecimal` |
+| 자동 중심 표시가 지저분함 | 문서 토글 189/190/308/309/402 False |
+
+## 모서리·치수
+
+| 증상 | 해결 |
+|---|---|
+| 좌표 클릭 선택이 상세도·단면도에서 뷰 자체를 잡음 | `IView.GetVisibleEntities2(None,1)`로 모서리를 받아 모델 좌표로 찾고 `IView.SelectEntity` |
+| 원 사이 선형 치수가 가끔 접선까지 잼(8 → 4.7) | 만든 직후 `IDimension.SetArcEndCondition(i, 0)` (0 중심, 2 최소, 3 최대). `dim()`에서 기본 적용 |
+| 원 반지름 허용오차가 크면 0.025 mm 구멍 마법사 원까지 잡힘 | 반지름 허용오차 0.01 |
+| 정면으로 보이는 원형 모서리는 직선이 아니라 호로 나옴 | `A(v, r, ...)`로 찾는다. 세로 치수는 정상으로 나옴 |
+| 150.32가 150.3으로 표시 | 0.1의 배수가 아니면 `SetPrecision3(2,2,2,2)` |
+| `SetText(1, ...)`가 Ø/R 기호를 지움 | 앞 문구에 `<MOD-DIAM>` / `R`을 직접 넣음 |
+| 스케치 점과 모델 모서리 사이 치수 실패, 혼합 선택 불안정 | 뷰 스케치 요소끼리 치수(가상 꼭짓점은 점 + 보조선) |
+| 데이텀을 치수에 붙이면 위치 x가 0으로 고정됨 | 치수를 `SelectByID2(GetNameForSelection(), "DIMENSION", x, 치수선 y)`로 선택한 뒤 `InsertDatumTag2`. 붙는 x = 선택 x |
+| `Annotation.Select3(False, None)` 형식 불일치 | `Select3(False, EDV())` |
+
+## 노트·표제란
+
+| 증상 | 해결 |
+|---|---|
+| 한 줄 노트에 원 테두리 | `SetBalloon(0, 0)` |
+| 노트 글자가 큼 | `GetTextFormat(0)` → `CharHeight` → `SetTextFormat(0, False, tf)` |
+| 노트가 시트 밖(음수)에 생김 | 뷰 스케치가 활성 상태였음 → `ActivateSheet` 후 `InsertNote` |
+| `InsertNote` 기준점이 왼쪽 위가 아님 | `GetExtent`로 실제 상자를 읽고 보정 |
+| 표제란이 파트 속성(`$PRPSHEET`)을 읽어서, 파트를 안 고치면 SLDDRW를 다시 열 때 빈칸 | `EditTemplate`에서 시트 형식 노트 링크를 `$PRP:`로 바꾸고 도면 사용자 정의 속성에 값 저장(`title()`) |
+| 척도 칸 위치를 API로 못 찾음(라벨이 벡터 글꼴) | 단위·중량 칸 간격으로 추정, 또는 선호 `scale_note_xy` |
+
+## PDF
+
+| 증상 | 해결 |
+|---|---|
+| 백그라운드 인스턴스 `SaveAs(.pdf)`에서 치수·표·표제란 글자가 빠짐 | 인쇄: 읽기 전용으로 다시 열기(`UserControlBackground=True`) → `PrintOut3(..., "Microsoft Print to PDF", path)` |
+| 용지 코드 | 프린터 드라이버 목록(`DeviceCapabilities`)에서 ISO 이름으로 찾음. 기본 A3 = 8, A2 = 66, A1 = 170 |
+| 시트 ↔ PDF 좌표 | ScaleToFit은 균일 배율로 가운데 정렬. 계산식 + 노트 글자 위치로 검증하고 PDF 메타데이터에 저장 |
+| 도면틀·표제란 위치를 API로 못 읽음 | 빈 템플릿을 한 번 인쇄해서 벡터 선으로 분석(`template.py`, 캐시). 표제란은 계단 모양 |
+| FreeText 주석이 메모 내용을 그대로 표시 | 라벨용 FreeText의 내용은 짧게, 설명은 원 주석의 메모에 |
+
+## 수정 모드
+
+| 증상 | 해결 |
+|---|---|
+| 편집하려고 연 도면의 `~$` 잠금 파일을 사용자 세션으로 오인 | 잠금 검사는 열기 전에만, 저장 시 제자리 저장은 `Save3` |
+| 치수 상자에 보조선까지 포함돼 표시 영역에 엉뚱한 치수가 걸림 | 글자 상자(`box`)와 전체 상자(`full_box`)를 구분 |
+
+## 셸
+
+- Git Bash heredoc 안에 한글, `Ø`, `…`가 들어가면 깨진다. 스크립트는 파일로 써서 실행한다.
+- 한글 출력은 `PYTHONUTF8=1`.
