@@ -360,7 +360,7 @@ def radii(faces, cyls):
             rounds.append({"r": round(f["r"], 4), "axis": np.round(f["ax"], 4).tolist(), "full": f["full"],
                            "org": np.round(f["org"], 3).tolist(), "span": [round(x, 3) for x in f["span"]], "face": f["i"]})
         if f["kind"] == "torus":
-            (internal if f["concave"] else rounds).append({"r": round(f["r"], 4), "torus_R": round(f["R"], 4), "face": f["i"],
+            (internal if f["concave"] else rounds).append({"r": round(f["r"], 4), "torus_R": round(f["R"], 4), "face": f["i"], "faces": [f["i"]],
                                                            "axis": np.round(f["ax"], 4).tolist()})
     return internal, rounds
 
@@ -822,7 +822,7 @@ def summary(S):
     ro = {}
     for r in S["rounds"]:
         ro.setdefault((r["r"], r.get("full")), []).append(r)
-    L.append("OUTER CYLINDERS/ROUNDS: " + ", ".join(("Ø%g" % (2 * r) if full else "R%g" % r) + " x%d" % len(v) for (r, full), v in sorted(ro.items())))
+    L.append("OUTER CYLINDERS/ROUNDS: " + ", ".join(("Ø%g" % (2 * r) if full else "R%g" % r) + " x%d" % len(v) for (r, full), v in sorted(ro.items(), key=lambda kv: (kv[0][0], bool(kv[0][1])))))
     for a in "xyz":
         L.append("PLANES ⊥%s at %s" % (a, [p["pos"] for p in S["planes"][a]]))
     if S["planes"]["oblique"]:

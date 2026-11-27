@@ -14,6 +14,7 @@ calibration metadata. Then the original claudedrawing PDF is found among earlier
 
 For each region the output lists the drawing annotations (dims, notes, datum tags) whose box touches
 it and the model edges of each view that fall inside it, so the edit can be limited to them.
+Every page is read; a region has 'page' (0-based = sheet index) and only meets that sheet's annotations.
 """
 import json
 import os
@@ -70,18 +71,20 @@ def find_reference(pdf):
 
 
 def _content(path):
-    """(doc, page 1 without its annotations, our own mark boxes). get_drawings() / get_text() also return
+    """(doc without its annotations, {page: our own mark boxes}). get_drawings() / get_text() also return
     what annotations draw, so a real circle annotation or our CNC circle would look like flattened ink;
     the annotations are removed from this in-memory copy only."""
     import pymupdf
     doc = pymupdf.open(path)
-    page = doc[0]
-    own = []
-    for a in list(page.annots() or []):
-        if ((a.info or {}).get("title") or "") == "claudedrawing":
-            own.append(pymupdf.Rect(a.rect) + (-2, -2, 2, 2))     # our red CNC / MDL circles and labels
-        page.delete_annot(a)
-    return doc, page, own
+    own = {}
+    for pno in range(doc.page_count):
+        page = doc[pno]
+        own[pno] = []
+        for a in list(page.annots() or []):
+            if ((a.info or {}).get("title") or "") == "claudedrawing":
+                own[pno].append(pymupdf.Rect(a.rect) + (-2, -2, 2, 2))     # our red CNC / MDL circles and labels
+            page.delete_annot(a)
+    return doc, own
 
 
 def flat_marks(page, ref_page=None, own=(), grow=3.0):
@@ -160,10 +163,8 @@ def read_marks(pdf, calib=None, ref=None):
     if ref:
         c["ref_pdf"] = os.path.abspath(ref)
     doc = pymupdf.open(pdf)
-    page = doc[0]
-    cdoc, cpage, own = _content(pdf)
-    rdoc, rpage, rown = _content(ref) if ref else (None, None, [])
-    own = own + rown
+    cdoc, own = _content(pdf)
+    rdoc, rown = _content(ref) if ref else (None, {})
     regions, comments = [], []
 
     def sheet_box(r):
@@ -171,37 +172,39 @@ def read_marks(pdf, calib=None, ref=None):
         p1 = pdfout.to_sheet(c, r.x1 / pdfout.PT, r.y0 / pdfout.PT)
         return [round(p0[0], 2), round(p0[1], 2), round(p1[0], 2), round(p1[1], 2)]
 
-    for r in flat_marks(cpage, rpage, own):
-        regions.append({"type": "Ink(flattened)", "box": sheet_box(r), "comment": "", "author": ""})
-    for t, r in flat_text(cpage, rpage, own):
-        comments.append({"type": "Text(flattened)", "box": sheet_box(r), "comment": t, "author": ""})
+    for pno in range(doc.page_count):
+        rpage = rdoc[pno] if rdoc is not None and pno < rdoc.page_count else None
+        mine = own.get(pno, []) + rown.get(pno, [])
+        for r in flat_marks(cdoc[pno], rpage, mine):
+            regions.append({"type": "Ink(flattened)", "page": pno, "box": sheet_box(r), "comment": "", "author": ""})
+        for t, r in flat_text(cdoc[pno], rpage, mine):
+            comments.append({"type": "Text(flattened)", "page": pno, "box": sheet_box(r), "comment": t, "author": ""})
+        for a in doc[pno].annots() or []:
+            info = a.info or {}
+            if (info.get("title") or "") == "claudedrawing":
+                continue
+            typ = a.type[1]
+            box = sheet_box(a.rect)
+            text = (info.get("content") or "").strip()
+            try:
+                if a.has_popup and not text:
+                    text = (a.popup_info or {}).get("content", "") if hasattr(a, "popup_info") else text
+            except Exception:
+                pass
+            if typ in REGION_TYPES:
+                regions.append({"type": typ, "page": pno, "box": box, "comment": text, "author": info.get("title", "")})
+            elif typ in COMMENT_TYPES:
+                comments.append({"type": typ, "page": pno, "box": box, "comment": text, "author": info.get("title", "")})
     cdoc.close()
     if rdoc:
         rdoc.close()
-    for a in page.annots() or []:
-        info = a.info or {}
-        if (info.get("title") or "") == "claudedrawing":
-            continue
-        typ = a.type[1]
-        r = a.rect
-        p0 = pdfout.to_sheet(c, r.x0 / pdfout.PT, r.y1 / pdfout.PT)
-        p1 = pdfout.to_sheet(c, r.x1 / pdfout.PT, r.y0 / pdfout.PT)
-        box = [round(p0[0], 2), round(p0[1], 2), round(p1[0], 2), round(p1[1], 2)]
-        text = (info.get("content") or "").strip()
-        try:
-            if a.has_popup and not text:
-                text = (a.popup_info or {}).get("content", "") if hasattr(a, "popup_info") else text
-        except Exception:
-            pass
-        if typ in REGION_TYPES:
-            regions.append({"type": typ, "box": box, "comment": text, "author": info.get("title", "")})
-        elif typ in COMMENT_TYPES:
-            comments.append({"type": typ, "box": box, "comment": text, "author": info.get("title", "")})
     doc.close()
     for cm in comments:
         cx, cy = (cm["box"][0] + cm["box"][2]) / 2, (cm["box"][1] + cm["box"][3]) / 2
         best, bd = None, 1e9
         for rg in regions:
+            if rg["page"] != cm["page"]:
+                continue
             b = rg["box"]
             dx = max(b[0] - cx, 0, cx - b[2])
             dy = max(b[1] - cy, 0, cy - b[3])
@@ -212,8 +215,8 @@ def read_marks(pdf, calib=None, ref=None):
             best["comment"] = (best["comment"] + "\n" + cm["comment"]).strip()
         else:
             b = cm["box"]
-            regions.append({"type": "comment-only", "box": [b[0] - 5, b[1] - 5, b[2] + 5, b[3] + 5], "comment": cm["comment"],
-                            "author": cm["author"]})
+            regions.append({"type": "comment-only", "page": cm["page"], "box": [b[0] - 5, b[1] - 5, b[2] + 5, b[3] + 5],
+                            "comment": cm["comment"], "author": cm["author"]})
     for k, rg in enumerate(regions, 1):
         rg["id"] = "M%d" % k
     return regions, c
@@ -224,12 +227,17 @@ def _touch(a, b, grow=1.0):
 
 
 def locate(regions, inv, edges_by_view=None):
-    """attach inventory items (and visible model edges) to each region"""
+    """attach inventory items (and visible model edges) of the region's sheet to each region"""
+    sheet_views = {v["name"] for v in inv["views"] if v.get("sheet")}
+    vpage = {v["name"]: v.get("page", 0) for v in inv["views"]}
     for rg in regions:
         b = rg["box"]
+        pg = rg.get("page", 0)
         rg["annotations"], rg["lines_through"] = [], []
         for it in inv["items"]:
-            if it["view"] == inv["views"][0]["name"] and it.get("linked"):
+            if it.get("page", 0) != pg:
+                continue
+            if it["view"] in sheet_views and it.get("linked"):
                 continue                                     # title-block fields
             rec = {"view": it["view"], "name": it.get("name"), "type": it["type"], "value": it.get("value"),
                    "text": it.get("text"), "box": it.get("box")}
@@ -237,10 +245,12 @@ def locate(regions, inv, edges_by_view=None):
                 rg["annotations"].append(rec)                # its text is inside the mark
             elif it.get("full_box") and _touch(it["full_box"], b, 0):
                 rg["lines_through"].append(rec)              # only its dimension / extension lines pass by
-        rg["views"] = [v["name"] for v in inv["views"] if v.get("outline") and _touch(v["outline"], b, 0)]
+        rg["views"] = [v["name"] for v in inv["views"] if v.get("page", 0) == pg and v.get("outline") and _touch(v["outline"], b, 0)]
         if edges_by_view:
             rg["edges"] = []
             for vn, lst in edges_by_view.items():
+                if vpage.get(vn, 0) != pg:
+                    continue
                 for e in lst:
                     if _touch(e["sheet_box"], b, 0):
                         rg["edges"].append({"view": vn, **{k: v for k, v in e.items() if k != "sheet_box"}})
@@ -259,8 +269,15 @@ def view_edges(sw, drawing):
 
 
 def view_edges_open(d):
-    from swconn import G, E
+    from swconn import each_sheet
     out = {}
+    for _ in each_sheet(d):
+        _sheet_edges(d, out)
+    return out
+
+
+def _sheet_edges(d, out):
+    from swconn import G, E
     v = G(d, "GetFirstView")
     while v is not None:
         if G(v, "Type") != 1:
@@ -293,7 +310,6 @@ def view_edges_open(d):
                 lst.append(d_)
             out[G(v, "Name")] = lst
         v = G(v, "GetNextView")
-    return out
 
 
 def run(pdf, drawing=None, out=None, ref=None, with_inventory=False):
@@ -327,7 +343,8 @@ if __name__ == "__main__":
     if not res["regions"]:
         print("no user marks found in %s (only PDF annotations are read; a scan of a hand-marked print is not supported)" % a[1])
     for rg in res["regions"]:
-        print("%s %-12s box %s  comment: %s" % (rg["id"], rg["type"], rg["box"], rg["comment"].replace("\n", " / ") or "(none)"))
+        print("%s %-12s sheet %d box %s  comment: %s" % (rg["id"], rg["type"], rg.get("page", 0) + 1, rg["box"],
+                                                          rg["comment"].replace("\n", " / ") or "(none)"))
         for an in rg["annotations"]:
             t = an["text"]
             t = " ".join(str(x) for x in t.values() if x) if isinstance(t, dict) else t

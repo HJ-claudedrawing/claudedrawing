@@ -3,7 +3,8 @@
     python check.py <drawing.pdf> [--png out.png]
 
 Template content (frame, title-block labels) is removed first by comparing with the blank template
-print made by template.py. Reports in sheet mm; --png writes a picture with the problems boxed in red.
+print made by template.py. Every page (sheet) is checked. Reports in sheet mm with the sheet number;
+--png writes a picture per page with the problems boxed in red.
 """
 import json
 import os
@@ -122,24 +123,39 @@ def template_for(c, spans=()):
 
 
 def lint(pdf):
+    """layout issues of every page; each issue has 'page' (0-based, = sheet index)"""
     import pymupdf
     c = pdfout.read_meta(pdf)
     if not c:
         raise SystemExit("no calibration in %s (print it with pdfout.py)" % pdf)
-    page = pymupdf.open(pdf)[0]
-    for a in list(page.annots() or []):              # comments (CNC circles, user markup) are not drawing content
-        page.delete_annot(a)
-    spans = _spans(page, c)
-    segs = _segs(page, c)
-    # template content
-    tinfo = template_for(c, spans)
-    if tinfo:
-        bc = pdfout.read_meta(tinfo["blank_pdf"])
-        bp = pymupdf.open(tinfo["blank_pdf"])[0]
-        bsp = _spans(bp, bc)
-        bseg = _segs(bp, bc)
-        key = lambda s: tuple(np.round(s, 0))
-        tset = set(key(s) for s in bseg) | set(key((s[2], s[3], s[0], s[1])) for s in bseg)
+    doc = pymupdf.open(pdf)
+    tinfo, blank = None, None
+    issues = []
+    for pno in range(doc.page_count):
+        page = doc[pno]
+        for a in list(page.annots() or []):              # comments (CNC circles, user markup) are not drawing content
+            page.delete_annot(a)
+        spans = _spans(page, c)
+        segs = _segs(page, c)
+        if pno == 0:                                     # every sheet carries the same template
+            tinfo = template_for(c, spans)
+            if tinfo:
+                bc = pdfout.read_meta(tinfo["blank_pdf"])
+                bp = pymupdf.open(tinfo["blank_pdf"])[0]
+                bseg = _segs(bp, bc)
+                key = lambda s: tuple(np.round(s, 0))
+                blank = (_spans(bp, bc), set(key(s) for s in bseg) | set(key((s[2], s[3], s[0], s[1])) for s in bseg), key)
+        found = _lint_page(spans, segs, tinfo, blank)
+        for it in found:
+            it["page"] = pno
+        issues += found
+    doc.close()
+    return issues, c
+
+
+def _lint_page(spans, segs, tinfo, blank):
+    if blank:                                            # template content
+        bsp, tset, key = blank
         segs = np.array([s for s in segs if key(s) not in tset]) if len(segs) else segs
         spans = [s for s in spans if not any(s["text"] == b["text"] and _overlap(s["box"], b["box"]) > 0 for b in bsp)]
     fields = [(f["x"], f["y"]) for f in (tinfo or {}).get("fields", [])]
@@ -191,7 +207,7 @@ def lint(pdf):
             issues.append({"kind": "line-into-template-box", "texts": [], "box": [min(g[0], g[2]), min(g[1], g[3]), max(g[0], g[2]), max(g[1], g[3])]})
     for it in issues:
         it["box"] = [round(float(x), 1) for x in it["box"]]
-    return issues, c
+    return issues
 
 
 def _union(a, b):
@@ -203,25 +219,32 @@ def _inside(a, b):
 
 
 def picture(pdf, issues, png, dpi=110):
+    """issues boxed in red: page 1 -> png, page k > 1 -> <png stem>_k.png; returns the files written"""
     import pymupdf
     c = pdfout.read_meta(pdf)
     doc = pymupdf.open(pdf)
-    page = doc[0]
-    for it in issues:
-        b = it["box"]
-        ax, ay = pdfout.to_page(c, b[0] - 1, b[3] + 1)
-        bx, by = pdfout.to_page(c, b[2] + 1, b[1] - 1)
-        page.draw_rect(pymupdf.Rect(ax * pdfout.PT, ay * pdfout.PT, bx * pdfout.PT, by * pdfout.PT), color=(1, 0, 0), width=1.2)
-    page.get_pixmap(dpi=dpi).save(png)
+    out = []
+    for pno in sorted({it.get("page", 0) for it in issues} | {0}):
+        page = doc[pno]
+        for it in issues:
+            if it.get("page", 0) != pno:
+                continue
+            b = it["box"]
+            ax, ay = pdfout.to_page(c, b[0] - 1, b[3] + 1)
+            bx, by = pdfout.to_page(c, b[2] + 1, b[1] - 1)
+            page.draw_rect(pymupdf.Rect(ax * pdfout.PT, ay * pdfout.PT, bx * pdfout.PT, by * pdfout.PT), color=(1, 0, 0), width=1.2)
+        f = png if pno == 0 else "%s_%d%s" % (os.path.splitext(png)[0], pno + 1, os.path.splitext(png)[1])
+        page.get_pixmap(dpi=dpi).save(f)
+        out.append(f)
     doc.close()
-    return png
+    return out
 
 
 if __name__ == "__main__":
     issues, c = lint(sys.argv[1])
     for it in issues:
-        print("%-22s %-40s at sheet %s%s" % (it["kind"], " | ".join(it["texts"])[:40], it["box"],
-                                              "  (%d lines)" % it["lines"] if it.get("lines") else ""))
+        print("%-22s %-40s at sheet %d %s%s" % (it["kind"], " | ".join(it["texts"])[:40], it.get("page", 0) + 1, it["box"],
+                                                 "  (%d lines)" % it["lines"] if it.get("lines") else ""))
     print("layout issues:", len(issues))
     if "--png" in sys.argv:
         print(picture(sys.argv[1], issues, sys.argv[sys.argv.index("--png") + 1]))

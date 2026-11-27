@@ -1,7 +1,7 @@
 """PDF output: print with 'Microsoft Print to PDF', sheet<->PDF calibration, PNG crops, red-circle notes.
 
     python pdfout.py print  <drawing.SLDDRW> <out.pdf>
-    python pdfout.py render <file.pdf> <out.png> [dpi] [x0 y0 x1 y1]     (clip in SHEET mm, y up)
+    python pdfout.py render <file.pdf> <out.png> [dpi] [x0 y0 x1 y1] [--page N]   (clip in SHEET mm, y up; N from 1)
     python pdfout.py calib  <file.pdf>
 
 Why print instead of SaveAs(.pdf): a background SolidWorks instance drops dimensions, tables and
@@ -13,6 +13,9 @@ Printing uses ScaleToFit, which scales the sheet uniformly and centres it; that 
 analytically. The result is checked against the printed positions of the drawing's notes and
 stored in the PDF metadata (keywords "claudedrawing:{json}") so a PDF that comes back with the
 user's markup still carries its own calibration.
+
+A drawing with several sheets prints one page per sheet, in sheet order. All sheets must have the same
+size: one calibration serves every page. Page indices in the code are 0-based (page 0 = sheet 1).
 """
 import json
 import os
@@ -125,8 +128,9 @@ def read_meta(pdf):
 
 
 def print_pdf(sw, drawing, pdf, printer="Microsoft Print to PDF", extra_meta=None, keep_open=False):
-    """Print sheet 1 of a saved drawing to PDF. Returns the calibration dict, or (calibration, open drawing)
-    with keep_open=True (finalize reads the inventory from the same open; the caller closes it)."""
+    """Print every sheet of a saved drawing to PDF (one page per sheet). Returns the calibration dict, or
+    (calibration, open drawing) with keep_open=True (finalize reads the inventory from the same open; the
+    caller closes it)."""
     with live(sw):                               # a few calls; printing and note extents as SW does them
         return _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open)
 
@@ -162,8 +166,18 @@ def _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open=False):
     sw.UserControlBackground = False
     G(d, "GraphicsRedraw2")
     time.sleep(1)
-    props = list(G(G(d, "GetCurrentSheet"), "GetProperties2"))
-    sheet_w, sheet_h = props[5] * 1000, props[6] * 1000
+    names = list(G(d, "GetSheetNames") or [])
+    if len(names) > 1 and G(G(d, "GetCurrentSheet"), "GetName") != names[0]:
+        G(d, "ActivateSheet", names[0])              # the calibration check reads sheet 1's notes
+    sizes = []
+    for nm in names or [None]:
+        sh = G(d, "Sheet", nm) if nm else G(d, "GetCurrentSheet")
+        pr = list(G(sh, "GetProperties2"))
+        sizes.append((round(pr[5] * 1000, 1), round(pr[6] * 1000, 1)))
+    if len(set(sizes)) > 1:
+        close(sw, d)
+        raise RuntimeError("sheets of different sizes %s: one PDF calibration needs one sheet size" % dict(zip(names, sizes)))
+    sheet_w, sheet_h = sizes[0]
     paper = paper_for(sheet_w, sheet_h)
     notes = sheet_notes(d)
     ps = G(d, "PageSetup")
@@ -173,7 +187,8 @@ def _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open=False):
     ps.DrawingColor = 3
     if os.path.exists(pdf):
         os.remove(pdf)
-    G(d, "Extension").PrintOut3(ivec([1]), 1, True, printer, pdf, False)
+    n = max(len(names), 1)
+    G(d, "Extension").PrintOut3(ivec([1, n] if n > 1 else [1]), 1, True, printer, pdf, False)   # page range 1..n
     last, stable, end = -1, 0, time.monotonic() + 120
     while time.monotonic() < end:
         time.sleep(0.2)
@@ -189,7 +204,13 @@ def _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open=False):
     pw, ph = page.rect.width / PT, page.rect.height / PT
     c = analytic_calib(sheet_w, sheet_h, pw, ph)
     res = check_calib(page, c, notes)
+    pages = doc.page_count
     doc.close()
+    if pages != n:
+        print("!! the PDF has %d pages for %d sheets" % (pages, n))
+    c["pages"] = pages
+    if n > 1:
+        c["sheet_names"] = names
     c["paper"] = paper
     c["residual_mm"] = res
     c["drawing"] = os.path.abspath(drawing)
@@ -202,33 +223,33 @@ def _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open=False):
     return (c, d) if keep_open else c
 
 
-def render(pdf, png, dpi=100, clip=None):
-    """clip = (x0, y0, x1, y1) in SHEET mm (y up). Uses the calibration stored in the PDF."""
+def render(pdf, png, dpi=100, clip=None, page=0):
+    """clip = (x0, y0, x1, y1) in SHEET mm (y up). Uses the calibration stored in the PDF. page: 0-based"""
     import pymupdf
     c = read_meta(pdf)
     doc = pymupdf.open(pdf)
-    page = doc[0]
+    pg = doc[page]
     if clip and c:
         ax, ay = to_page(c, clip[0], clip[3])
         bx, by = to_page(c, clip[2], clip[1])
         r = pymupdf.Rect(ax * PT, ay * PT, bx * PT, by * PT)
-        page.get_pixmap(dpi=dpi, clip=r).save(png)
+        pg.get_pixmap(dpi=dpi, clip=r).save(png)
     else:
-        page.get_pixmap(dpi=dpi).save(png)
+        pg.get_pixmap(dpi=dpi).save(png)
     doc.close()
     return png
 
 
 def add_marks(pdf_in, pdf_out, marks, color=(1, 0, 0)):
-    """marks: [{'x','y','r' (sheet mm), 'label', 'text'}] -> red circle annotations with comments.
-    Annotations are PDF comments: they can be hidden or deleted in any PDF viewer."""
+    """marks: [{'x','y','r' (sheet mm), 'label', 'text', 'page' (0-based, default 0)}] -> red circle annotations
+    with comments. Annotations are PDF comments: they can be hidden or deleted in any PDF viewer."""
     import pymupdf
     c = read_meta(pdf_in)
     if not c:
         raise RuntimeError("PDF has no claudedrawing calibration: %s" % pdf_in)
     doc = pymupdf.open(pdf_in)
-    page = doc[0]
     for m in marks:
+        page = doc[m.get("page", 0)]
         px, py = to_page(c, m["x"], m["y"])
         r = m.get("r", 6) * c["s"]
         rect = pymupdf.Rect((px - r) * PT, (py - r) * PT, (px + r) * PT, (py + r) * PT)
@@ -257,9 +278,14 @@ if __name__ == "__main__":
         print(json.dumps(c, ensure_ascii=False))
     elif cmd == "render":
         a = sys.argv
+        pg = 0
+        if "--page" in a:
+            k = a.index("--page")
+            pg = int(a[k + 1]) - 1
+            a = a[:k] + a[k + 2:]
         dpi = int(a[4]) if len(a) > 4 else 100
         clip = tuple(float(x) for x in a[5:9]) if len(a) > 8 else None
-        print(render(a[2], a[3], dpi, clip))
+        print(render(a[2], a[3], dpi, clip, pg))
     elif cmd == "calib":
         print(json.dumps(read_meta(sys.argv[2]), ensure_ascii=False, indent=1))
     else:

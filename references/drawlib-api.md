@@ -20,7 +20,7 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.base_view(sheet_x="+x", sheet_y="+z", at=(x,y), scale=1)` | 주 뷰. 시트 가로/세로가 될 모델 축으로 고른다. 맞는 표준 뷰가 없으면 같은 방향 뷰를 돌린다 |
 | `D.projected(parent, at)` | 투영 뷰(3각법). 위=윗면, 오른쪽=우측면 … |
 | `D.iso(at, scale)` | 등각 |
-| `D.section(parent, p0, p1, at, "A", up="+z")` | p0→p1 절단선(모델 mm). `up`을 주면 뒤집힌 단면을 자동으로 바로잡는다 |
+| `D.section(parent, p0, p1, at, "A", up="+z", scale=None, slice=False)` | p0→p1 절단선(모델 mm). `up`을 주면 뒤집힌 단면은 절단 방향을 뒤집고, 옆으로 누운 단면(평면도를 가로로 자른 단면)은 90° 돌려 `at`에 놓는다. `scale`은 단면 자체 척도(기본: 부모 척도). `slice=True`는 잘린 면만 보여 준다(팔 단면 뒤로 몸통 전체가 보이는 것을 막음). `scale`로 키운 단면은 이름표를 뷰 아래로 옮긴다 |
 | `D.detail(parent, center, r, at, scale, "C")` | 상세도(원 중심·반지름은 모델 mm) |
 | `D.move(view, at, unalign=False)` | 뷰 이동 (`at` = 뷰 원점) |
 | `D.place(view, at)` | 정렬을 풀고 외곽 중심을 `at`에 맞춤 (단면을 다른 자리에 둘 때) |
@@ -50,7 +50,7 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.radius_call(v, arc, at, n, r, below="포켓 DP 10")` | `4x R6` (+ 아래 줄) |
 | `D.fillet_call(v, "필렛3#2", at, n=4, below=None)` | FeatureManager 필렛의 한 곳(`survey.json` `fillet_features[].chains[].id`). 뷰에서 그 곳의 호가 끝으로 보이면 `4x R5` 반지름 치수, 아니면 그 곳의 모서리에 지시선 노트 |
 | `D.chamfer_call(v, "모따기1#1", at, n=3, text=None)` | 모따기 한 곳에 `3x C12` 지시선 노트. 거리가 다른 모따기는 `text=`로 |
-| `D.fedge(v, place_id)` / `D.fplace(place_id)` | 그 곳이 뷰에 보이는 모서리 `(kind, edge)` / survey의 (피처, 곳) |
+| `D.fedge(v, place_id)` / `D.fplace(place_id)` | 그 곳이 뷰에 보이는 모서리 `(kind, edge)` (kind: `arc`=그 R의 호, `line`·`crv`·`edge`=지시선용) / survey의 (피처, 곳) |
 | `D.tap_call(v, circle, at, n, "M4", depth=8)` | `4x M4 탭 DP 8` (지시선 노트; 탭 규격은 사용자에게 받은 값) |
 | `D.lnote(v, edge, "text", at, "label")` | 모서리에 붙는 지시선 노트 |
 | `D.datum_tag(v, edge_or_dim, "A", at)` | 데이텀 기호. 면 데이텀 = 모서리, 축 데이텀 = Ø 치수(`dim()` 반환값) |
@@ -58,6 +58,24 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.centermarks(v, [circles])` | 중심 표시 |
 
 글자 위치 `at`은 시트 mm. 구멍 콜아웃은 구멍 바로 옆(10–25 mm), **위치 치수가 걸리지 않은 구멍**에 단다.
+
+## 여러 장 (A1 여러 장에 나눠 그리기)
+
+```python
+D = Drawing(job, need=(700, 450), sheets=3)   # 템플릿 첫 시트와 같은 형식·표제란·크기로 3장
+D.goto(2)                                     # 이후 새 뷰, D.note / D.notes는 2번 시트에
+B = D.base_view(sheet_x="+x", sheet_y="-y", at=(420, 318), scale=1)
+D.goto(3)
+K = D.base_view("+x", "+y", at=(690, 145), scale=0.25)        # 단면 위치도: 단면의 부모는 같은 시트에 둔다
+SA = D.section(K, (-316, 0, 30), (316, 0, 30), (420, 505), "A", up="+z", scale=1)
+D.goto(1)
+D.title({...}, scale="1:1")                   # 모든 시트의 표제란을 채운다 (scale은 시트별 리스트도 가능)
+```
+
+- 이미 만든 뷰에 치수·주기를 달면 그 뷰의 시트로 저절로 넘어간다. `D.goto`는 새 뷰와 자유 노트에만 필요하다.
+- 단면·상세도는 부모 뷰가 있는 시트에 생긴다. 다른 시트에 단면을 두려면 그 시트에 작은 위치도(예: 1:4)를 놓고 거기서 자른다.
+- 인쇄 PDF는 시트당 한 페이지다. `finalize`는 `sheet.png`, `sheet_2.png`…, 배치 검사는 `issues.png`, `issues_2.png`…를 만든다. 확대 렌더는 `pdfout.py render <pdf> <png> 200 x0 y0 x1 y1 --page 2`.
+- 모든 시트는 같은 크기여야 한다(보정 하나로 모든 페이지를 쓴다).
 
 ## 표제란·주석·저장
 

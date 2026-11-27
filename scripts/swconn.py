@@ -366,6 +366,55 @@ def _dismiss_journal_dialog(pid, seconds):
     threading.Thread(target=work, daemon=True).start()
 
 
+@contextlib.contextmanager
+def dialog_guard(pid, keys):
+    """While inside: cancel (WM_CLOSE) modal dialogs of MY SolidWorks (pid) whose title contains one of
+    `keys`. Some API calls open a dialog and wait for it, e.g. NewSheet4 always shows 'sheet format / size'
+    in this SolidWorks; the call returns once the dialog is closed. Other processes are never touched."""
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    keys = [k.lower() for k in keys]
+    stop = threading.Event()
+    closed = []
+
+    def work():
+        while not stop.is_set():
+            try:
+                hits = []
+
+                def top(h, _):
+                    owner = wintypes.DWORD()
+                    user32.GetWindowThreadProcessId(h, ctypes.byref(owner))
+                    if owner.value != pid or not user32.IsWindowVisible(h):
+                        return True
+                    b = ctypes.create_unicode_buffer(64)
+                    user32.GetClassNameW(h, b, 64)
+                    if b.value != "#32770":
+                        return True
+                    n = user32.GetWindowTextLengthW(h)
+                    t = ctypes.create_unicode_buffer(n + 1)
+                    user32.GetWindowTextW(h, t, n + 1)
+                    if any(k in t.value.lower() for k in keys):
+                        hits.append((h, t.value))
+                    return True
+                user32.EnumWindows(proto(top), 0)
+                for h, t in hits:
+                    user32.PostMessageW(h, 0x0010, 0, 0)           # WM_CLOSE = cancel
+                    closed.append(t)
+            except Exception:
+                pass
+            stop.wait(0.2)
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    try:
+        yield closed
+    finally:
+        stop.set()
+        th.join(2)
+
+
 def _load_state():
     try:
         return json.load(open(STATE, encoding="utf-8"))
@@ -510,6 +559,22 @@ def close_drawings(sw):
     for d in (G(sw, "GetDocuments") or []):
         if G(d, "GetType") == 3:
             close(sw, d)
+
+
+def each_sheet(d):
+    """(index, name) of every sheet of drawing d with that sheet active, in sheet order (= PDF page order).
+    GetFirstView / GetNextView only walk the active sheet. The sheet active before is active again after."""
+    names = list(G(d, "GetSheetNames") or [])
+    if len(names) < 2:
+        yield 0, (names[0] if names else None)
+        return
+    was = G(G(d, "GetCurrentSheet"), "GetName")
+    try:
+        for k, nm in enumerate(names):
+            G(d, "ActivateSheet", nm)
+            yield k, nm
+    finally:
+        G(d, "ActivateSheet", was)
 
 
 def save_as(d, path):

@@ -80,6 +80,7 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
 - 크기는 `D.dim`, 구멍은 `D.hole_call`, 스케치 R은 `D.radius_call`, **필렛·모따기 피처는 `D.fillet_call` / `D.chamfer_call`**(곳 id로 지정), 탭은 `D.tap_call`, 데이텀은 `D.datum_tag`으로 넣는다.
 - 주기 형식은 `references/callouts.md`와 선호 설정을 따른다.
 - 표제란은 `D.title({...}, scale="1:1")`로 채운다. 파트가 아니라 도면 속성에 쓴다.
+- 큰 파트를 여러 장에 나눌 때는 `Drawing(job, sheets=N)`과 `D.goto(k)`를 쓴다(`references/drawlib-api.md` "여러 장"). 단면의 부모 뷰는 같은 시트에 있어야 하므로, 단면만 모은 시트에는 작은 위치도를 놓고 거기서 자른다.
 - 주석 블록은 `D.notes([...])`, 저장은 `D.save()`로 한다.
 - 모든 치수에 `expect=` 값을 준다. 로그에 MISMATCH가 나오면 잘못 잡은 모서리다.
 
@@ -95,14 +96,14 @@ python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 �
 | 항목 | 0이 아니면 |
 |---|---|
 | dimension MISMATCH / lookup failures | 모서리 찾기(`L`, `A`, `circle`) 조건이나 `expect` 값을 고친다 |
-| layout issues | `<work>/issues.png`(빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상 |
+| layout issues | `<work>/issues.png`(여러 장이면 `issues_2.png`…, 빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상 |
 | coverage missing | 빠진 치수·주기를 넣는다. 필렛·모따기 `MISSING 필렛5#3 at [...]`이면 그 곳이 끝에서 보이는 뷰에 `D.fillet_call`을 단다. 주석으로 대신했다면 `<work>/waivers.json`에 이유를 적는다(`{"what": "필렛5#3", ...}` 또는 피처 이름) |
 
 - CNC 검사 결과는 실패가 아니다. 사용자에게 알릴 내용이다. PDF에 빨간 원 주석(CNC-1 …)으로 들어간다. 얇은 면은 `MDL-1 …`로 들어간다.
 - 판단 기준은 `references/cnc-rules.md`에 있다. 최소 공구 R과 깊이 비율은 선호 설정에서 읽는다.
 - 마지막에는 `<work>/sheet.png`와 확대 크롭을 **직접 눈으로 본다**:
   ```
-  python scripts/pdfout.py render <pdf> <png> 200 x0 y0 x1 y1
+  python scripts/pdfout.py render <pdf> <png> 200 x0 y0 x1 y1 [--page N]
   ```
   자동 검사는 보조 수단이다.
 

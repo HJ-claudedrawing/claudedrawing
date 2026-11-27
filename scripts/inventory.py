@@ -6,6 +6,7 @@ Used by coverage.py (what is dimensioned), revise.py (before/after comparison) a
 (which annotations sit inside a region the user circled).
 Each item: view, type (dim|note|datum|other), text parts, value, sheet box (mm), attached entities
 as model geometry, and for dims the model axis that a horizontal / vertical dim measures.
+Every view and item has 'page': the 0-based index of its sheet (= its page in the printed PDF).
 """
 import contextlib
 import json
@@ -16,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
-from swconn import G, E, get_sw, open_readonly, close, close_drawings, live
+from swconn import G, E, get_sw, open_readonly, close, close_drawings, live, each_sheet
 
 ANN = {1: "cthread", 2: "datum", 3: "datum_target", 4: "dim", 5: "gtol", 6: "note", 7: "sfinish", 8: "weld", 9: "custom",
        10: "dowel", 11: "leader", 12: "block", 13: "centermark", 14: "table", 15: "centerline", 16: "datum_origin"}
@@ -117,12 +118,19 @@ def read_open(d, boxes=True, sw=None):
     runs at full speed; notes still get their GetExtent box, read live through `sw` afterwards (the
     notes-on-sheet check uses it). Every other field is the same either way (measured: 94 items)."""
     out = {"views": [], "items": [], "boxes": "all" if boxes else "notes"}
+    for page, _ in each_sheet(d):
+        _read_sheet(d, page, boxes, sw, out)
+    return out
+
+
+def _read_sheet(d, page, boxes, sw, out):
+    """the active sheet's views and annotations into out"""
     notes = []
     v = G(d, "GetFirstView")
     while v is not None:
         name = G(v, "Name")
         is_sheet = G(v, "Type") == 1
-        info = {"name": name, "sheet": is_sheet}
+        info = {"name": name, "sheet": is_sheet, "page": page}
         if not is_sheet:
             R, t, s = _view_xf(v)
             info.update(R=np.round(R, 6).tolist(), t=np.round(t * 1000, 4).tolist(), s=s,
@@ -135,7 +143,7 @@ def read_open(d, boxes=True, sw=None):
             try:
                 ty = ANN.get(G(an, "GetType"), "type%s" % G(an, "GetType"))
                 tbox, fbox = _bbox_from_display(an) if boxes else (None, None)
-                it = {"view": name, "type": ty, "name": G(an, "GetName"), "box": tbox, "full_box": fbox}
+                it = {"view": name, "page": page, "type": ty, "name": G(an, "GetName"), "box": tbox, "full_box": fbox}
                 try:
                     it["pos"] = np.round(np.array(G(an, "GetPosition")[:2]) * 1000, 3).tolist()
                 except Exception:
@@ -166,7 +174,7 @@ def read_open(d, boxes=True, sw=None):
                 it["entities"] = [_entity(e, t_, v, sk_inv) for e, t_ in zip(ents, tys)]
                 out["items"].append(it)
             except Exception as ex:
-                out["items"].append({"view": name, "type": "error", "err": str(ex)[:120]})
+                out["items"].append({"view": name, "page": page, "type": "error", "err": str(ex)[:120]})
         v = G(v, "GetNextView")
     if notes:
         with (live(sw) if sw is not None else contextlib.nullcontext()):   # GetExtent is stale while CommandInProgress
@@ -175,7 +183,6 @@ def read_open(d, boxes=True, sw=None):
                     _note_box(it, spec)
                 except Exception:
                     pass
-    return out
 
 
 def read(sw, drawing, boxes=True):

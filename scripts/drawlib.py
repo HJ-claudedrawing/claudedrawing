@@ -10,6 +10,10 @@
     D.title({"도명": "...", "재질": "AL6061-T6"}, scale="1:1")
     D.notes([...]); D.save()
 
+Several sheets: Drawing(job, sheets=3) makes copies of the template's blank first sheet (same format and
+title block); D.goto(2) makes sheet 2 current for new views and notes. Annotating a view switches to its
+sheet by itself. D.title() fills the title block of every sheet.
+
 All model coordinates are part mm; all sheet coordinates are sheet mm (x right, y up).
 Every dimension is checked against `expect` and logged; the log must show 0 MISMATCH.
 Every annotation is recorded (view, kind, value, attached model geometry) for coverage.py.
@@ -74,8 +78,9 @@ def _live(fn):
 
 
 class Drawing:
-    def __init__(self, job, template=None, need=None, prefs=None, edit=False):
-        """edit=True: open the job's existing drawing (a revision copy made by revise.py) instead of a new one"""
+    def __init__(self, job, template=None, need=None, prefs=None, edit=False, sheets=1):
+        """edit=True: open the job's existing drawing (a revision copy made by revise.py) instead of a new one.
+        sheets=N: a new drawing gets N sheets, all copies of the template's blank first sheet"""
         self.job = job if isinstance(job, dict) else jobmod.load_job(job)
         self.prefs = prefs or jobmod.load_prefs()
         self.sw, self.pid = get_sw()
@@ -116,7 +121,13 @@ class Drawing:
                 G(self.EXT, "SetUserPreferenceToggle", tid, 0, False)
             except Exception:
                 pass
-        self.log("template", self.tpl, "sheet", self.tinfo["sheet"], "frame", self.tinfo["frame"])
+        self.sheet_names = list(G(self.d, "GetSheetNames") or [])
+        self._active = G(G(self.d, "GetCurrentSheet"), "GetName")
+        self._vsheet = {}
+        if not edit and sheets > 1:
+            self._add_sheets(sheets - len(self.sheet_names))
+        self.log("template", self.tpl, "sheet", self.tinfo["sheet"], "frame", self.tinfo["frame"],
+                 "sheets", self.sheet_names)
         self.log("standard views (sheet x, sheet y):", {VIEW_NAMES[k][0]: v for k, v in self.std.items()})
 
     # ------------------------------------------------------------------ logging
@@ -128,6 +139,65 @@ class Drawing:
     # ------------------------------------------------------------------ sheet / views
     def sheet(self):
         G(self.d, "ActivateSheet", G(G(self.d, "GetCurrentSheet"), "GetName"))
+
+    def _add_sheets(self, n):
+        """n more sheets with the first sheet's format (title block), size and scale. NewSheet4 opens the modal
+        'sheet format / size' dialog in this SolidWorks whatever the options say, and the template's format
+        path may not exist on this PC: the first sheet's format is saved to the job folder, the dialog of MY
+        SolidWorks is cancelled while the sheet is added, and the saved format is loaded into the new sheet.
+        (Copy + paste of the blank sheet also works but goes through the user's clipboard.)"""
+        from swconn import dialog_guard
+        first = self.sheet_names[0]
+        sh = G(self.d, "GetCurrentSheet")
+        props = list(G(sh, "GetProperties2"))
+        fmt = os.path.join(self.job["work"], "_sheet_format.slddrt")
+        G(sh, "SaveFormat", fmt)
+        stem = re.sub(r"\d+$", "", first)
+        with dialog_guard(self.pid, ("시트 형식", "sheet format")) as closed:
+            for _ in range(n):
+                nm = "%s%d" % (stem, len(self.sheet_names) + 1)
+                G(self.d, "NewSheet4", nm, int(props[0]), 12, props[2], props[3], bool(props[4]), fmt, props[5], props[6],
+                  "", 0, 0, 0, 0, 0, 0)
+                if nm not in list(G(self.d, "GetSheetNames")):
+                    raise RuntimeError("could not add sheet %s" % nm)
+                new = G(self.d, "Sheet", nm)
+                G(new, "SetTemplateName", fmt)
+                G(new, "ReloadTemplate", False)
+                G(self.d, "ActivateSheet", nm)
+                if not (G(G(self.d, "GetFirstView"), "GetNotes") or []):
+                    raise RuntimeError("sheet %s has no title block after loading %s" % (nm, fmt))
+                self.sheet_names.append(nm)
+        if closed:
+            self.log("  (cancelled %d 'sheet format' dialog(s) of my SolidWorks while adding sheets)" % len(closed))
+        G(self.d, "ActivateSheet", first)
+        self._active = first
+
+    def goto(self, k):
+        """make sheet k (1 = first) current: new views and free notes (D.notes, D.note) go there"""
+        nm = self.sheet_names[k - 1]
+        G(self.d, "ActivateSheet", nm)
+        if G(G(self.d, "GetCurrentSheet"), "GetName") != nm:
+            raise RuntimeError("could not activate sheet %d (%s); sheets %s" % (k, nm, list(G(self.d, "GetSheetNames"))))
+        self._active = nm
+        self.log("sheet %d (%s)" % (k, nm))
+        return nm
+
+    def sheet_of(self, v):
+        """name of the sheet that view v is on"""
+        hit = self._vsheet.get(id(v))
+        if hit is None:
+            hit = (v, G(G(v, "Sheet"), "GetName"))
+            self._vsheet[id(v)] = hit                    # keeps v alive, so its id is not reused
+        return hit[1]
+
+    def _on(self, v):
+        """activate the sheet of view v: selecting its edges, sketching in it and dimensioning need it"""
+        if len(self.sheet_names) < 2 or v is None or isinstance(v, SK):
+            return
+        nm = self.sheet_of(v)
+        if nm != self._active:
+            G(self.d, "ActivateSheet", nm)
+            self._active = nm
 
     def _named(self, vid, x, y):
         for nm in VIEW_NAMES[vid]:
@@ -180,6 +250,7 @@ class Drawing:
         return self.named_view(7, at, scale)
 
     def projected(self, parent, at):
+        self._on(parent)
         G(self.d, "ClearSelection2", True)
         self.EXT.SelectByID2(G(parent, "Name"), "DRAWINGVIEW", 0, 0, 0, False, 0, EDV(), 0)
         v = G(self.d, "CreateUnfoldedViewAt3", at[0] / 1000, at[1] / 1000, 0, False)
@@ -187,16 +258,21 @@ class Drawing:
         return v
 
     def view_sketch(self, v):
+        self._on(v)
         G(self.d, "ActivateView", G(v, "Name"))
         sk = G(v, "GetSketch")
         T = np.array(G(G(sk, "ModelToSketchTransform"), "ArrayData"))
         return (lambda p: (np.array([p[0], p[1], 0.0]) @ T[:9].reshape(3, 3)) * T[12] + T[9:12]), T[12]
 
-    def section(self, parent, p0, p1, at, label, up=None):
+    def section(self, parent, p0, p1, at, label, up=None, scale=None, slice=False):
         """cutting line from model point p0 to p1 (mm) in the parent view.
         up='+z' (etc.): the model direction that must point up on the sheet. SolidWorks decides the
-        section orientation from the cut direction and often draws it upside down; if so the view
-        is deleted and recut the other way."""
+        section orientation from the cut direction: upside down -> the cut direction is reversed;
+        `up` lying along the sheet's x axis (a cut across a plan view: the section is drawn turned
+        by 90 degrees, beside the parent) -> the view is turned by 90 degrees and placed at `at`.
+        scale: the section's own scale (default: the parent's).
+        slice=True: only the cut faces, nothing behind the cutting plane (a profile through an arm
+        would otherwise show the whole body behind it)."""
         s2k, _ = self.view_sketch(parent)
         a, b = s2k(self.m2s(parent, p0)), s2k(self.m2s(parent, p1))
         self.SM.AddToDB = True
@@ -210,25 +286,47 @@ class Drawing:
         if v is None:
             self.log("section", label, "failed")
             return None
+        if slice:
+            try:
+                E(E(v, "IView").GetSection(), "IDrSection").SetDisplayOnlySurfaceCut(True)
+            except Exception as ex:
+                self.log("  section %s: surface cut only failed: %s" % (label, ex))
+        if scale:
+            self._scale(v, scale)
+        if slice or scale:
+            G(self.d, "ForceRebuild3", False)
         got = self.axes(v)
-        if up and got[1] != up:                              # wrong way up: reverse the cut direction in place
+        neg = lambda a_: ("-" if a_[0] == "+" else "+") + a_[1]
+        if up and got[1] == neg(up):                         # upside down: reverse the cut direction in place
             try:
                 sec = E(v, "IView").GetSection()
                 sec = E(sec, "IDrSection")
                 sec.SetReversedCutDirection(not sec.GetReversedCutDirection())
                 G(self.d, "ForceRebuild3", False)
-                o = self.outline(v)                          # reversing mirrors the geometry about the view origin:
-                pos = np.array(G(v, "Position")) * 1000      # shift so the real outline is centred on `at`
-                self.move(v, (pos[0] + at[0] - (o[0] + o[2]) / 2, pos[1] + at[1] - (o[1] + o[3]) / 2), unalign=True)
+                self.place(v, at)                            # reversing mirrors the geometry about the view origin
                 self.ECACHE.pop(G(v, "Name"), None)
             except Exception as ex:
                 self.log("  section flip failed:", ex)
             got2 = self.axes(v)
             self.log("section", label, "sheet axes", got, "-> reversed cut ->", got2)
-            if got2[1] != up:
-                self.log("  !! section %s has %s up (wanted %s); try the cutting line the other way" % (label, got2[1], up))
+        elif up and got[0] in (up, neg(up)):                 # lying on its side: turn it by 90 degrees
+            try:
+                E(v, "IView").RemoveAlignment()
+            except Exception:
+                pass
+            v.Angle = (G(v, "Angle") or 0.0) + (math.pi / 2 if got[0] == up else -math.pi / 2)
+            G(self.d, "ForceRebuild3", False)
+            self.place(v, at)
+            self.ECACHE.pop(G(v, "Name"), None)
+            got2 = self.axes(v)
+            self.log("section", label, "sheet axes", got, "-> turned 90 deg ->", got2)
         else:
+            got2 = got
             self.log("section", label, "sheet axes", got)
+        if up and got2[1] != up:
+            self.log("  !! section %s has %s up (wanted %s); try the cutting line the other way" % (label, got2[1], up))
+        if scale:                                            # rescaled: the label stayed where the small view had it
+            self.label_below(v)
         return v
 
     def detail(self, parent, center, r, at, scale, label):
@@ -245,6 +343,20 @@ class Drawing:
         G(self.d, "ForceRebuild3", False)
         self.sheet()
         return v
+
+    def label_below(self, v, gap=1.5):
+        """put the view's label ('A-A (1 : 1)', a note whose own text is blank) centred under its outline.
+        A section made at the parent's scale and then rescaled keeps the label where the small view had it,
+        on top of its own geometry."""
+        o = self.outline(v)
+        for n in (G(v, "GetNotes") or []):
+            try:
+                if (G(n, "GetText") or "").strip():
+                    continue
+                an = G(n, "GetAnnotation")
+                G(an, "SetPosition2", (o[0] + o[2]) / 2000, (o[1] - gap) / 1000, 0)
+            except Exception:
+                pass
 
     def place(self, v, at):
         """unalign a view and move it so that its outline centre is at `at` (sheet mm); e.g. a section
@@ -286,6 +398,7 @@ class Drawing:
     def edges(self, v):
         k = G(v, "Name")
         if k not in self.ECACHE:
+            self._on(v)
             out = []
             for e in (E(v, "IView").GetVisibleEntities2(None, 1) or []):
                 Ed = E(e, "IEdge")
@@ -377,6 +490,7 @@ class Drawing:
             return {"other": True}
 
     def select(self, v, ent, append):
+        self._on(v)
         if isinstance(ent, SK):
             return bool(ent.seg.Select4(append, EDV()))
         return bool(E(v, "IView").SelectEntity(ent, append))
@@ -568,7 +682,9 @@ class Drawing:
             return "arc", arcs[0][1]
         if rest:
             self._fx = rest[0]
-            return rest[0][0], rest[0][1]
+            # a circle of another radius (e.g. the hole edge that a fillet runs around) cannot carry the
+            # fillet's radius dimension: report it as a plain edge so fillet_call uses a leader note
+            return ("edge" if rest[0][0] == "arc" else rest[0][0]), rest[0][1]
         if not quiet:
             self.log("  !! no visible edge of %s in %s" % (pid, G(v, "Name")))
         return None, None
@@ -620,6 +736,7 @@ class Drawing:
     def select_at(self, v, e, p):
         """select edge e by clicking it at model point p, so the leader made next starts there (and stays
         attached; moving the tip afterwards detaches it). Falls back to a plain selection."""
+        self._on(v)
         G(self.d, "ClearSelection2", True)
         if p is not None:
             s = self.S(v, p)
@@ -747,6 +864,7 @@ class Drawing:
 
     def datum_tag(self, v, e, letter, at):
         """e: a model edge (face datum) or a display dimension returned by dim()/hole_call() (axis datum on a Ø)"""
+        self._on(v)
         G(self.d, "ClearSelection2", True)
         if e is not None and hasattr(e, "GetAnnotation"):
             # a datum on a dimension attaches where the dimension is picked: select it by name at x = at[0]
@@ -845,25 +963,39 @@ class Drawing:
         if "중량" not in values and any(f["name"] == "중량" for f in self.tinfo.get("fields", [])):
             vals["중량"] = "%.2fkg" % float(G(mp, "Mass"))
         relinked = 0
-        try:
-            G(self.d, "EditTemplate")
-            v = G(self.d, "GetFirstView")
-            for n in (G(v, "GetNotes") or []):
-                link = G(n, "PropertyLinkedText") or ""
-                if "$PRPSHEET:" in link:
-                    n.PropertyLinkedText = link.replace("$PRPSHEET:", "$PRP:")
-                    relinked += 1
-            G(self.d, "EditSheet")
-        except Exception as ex:
-            self.log("  title relink failed:", ex)
+        was = self._active
+        for nm in self.sheet_names or [None]:            # every sheet has its own copy of the title block
+            try:
+                if nm and len(self.sheet_names) > 1:
+                    G(self.d, "ActivateSheet", nm)
+                G(self.d, "EditTemplate")
+                v = G(self.d, "GetFirstView")
+                for n in (G(v, "GetNotes") or []):
+                    link = G(n, "PropertyLinkedText") or ""
+                    if "$PRPSHEET:" in link:
+                        n.PropertyLinkedText = link.replace("$PRPSHEET:", "$PRP:")
+                        relinked += 1
+                G(self.d, "EditSheet")
+            except Exception as ex:
+                self.log("  title relink failed on %s:" % nm, ex)
         cpm = G(self.EXT, "CustomPropertyManager", "")
         for k, val in vals.items():
             cpm.Add3(k, 30, str(val), 2)
-        self.sheet()
         G(self.d, "ForceRebuild3", False)
-        self.log("  title: relinked %d fields to drawing properties; set %s" % (relinked, sorted(vals)))
+        self.log("  title: relinked %d fields on %d sheet(s) to drawing properties; set %s"
+                 % (relinked, max(len(self.sheet_names), 1), sorted(vals)))
         if scale:
-            self.scale_text(scale)
+            # one scale for every sheet, or one per sheet (list in sheet order)
+            scales = list(scale) if isinstance(scale, (list, tuple)) else [scale] * max(len(self.sheet_names), 1)
+            for k, sc in enumerate(scales):
+                if sc and len(self.sheet_names) > 1:
+                    G(self.d, "ActivateSheet", self.sheet_names[k])
+                    self._active = self.sheet_names[k]
+                if sc:
+                    self.scale_text(sc)
+        if len(self.sheet_names) > 1:
+            G(self.d, "ActivateSheet", was)
+            self._active = was
         self.title_values = vals
         return vals
 
@@ -907,10 +1039,19 @@ class Drawing:
 
     # ------------------------------------------------------------------ editing an existing drawing (revisions)
     def views(self):
-        out, v = {}, G(self.d, "GetFirstView")
-        while v is not None:
-            out[G(v, "Name")] = v
-            v = G(v, "GetNextView")
+        """{name: view} over every sheet"""
+        out = {}
+        for k, nm in enumerate(self.sheet_names or [None]):
+            if nm and len(self.sheet_names) > 1:
+                G(self.d, "ActivateSheet", nm)
+            v = G(self.d, "GetFirstView")
+            while v is not None:
+                out[G(v, "Name")] = v
+                if nm:
+                    self._vsheet[id(v)] = (v, nm)
+                v = G(v, "GetNextView")
+        if len(self.sheet_names) > 1:
+            G(self.d, "ActivateSheet", self._active)
         return out
 
     def view(self, name):
@@ -918,7 +1059,9 @@ class Drawing:
 
     def ann(self, view_name, name):
         """annotation by (view name, annotation name) as listed by inventory.py / markup.py"""
-        for an in (G(self.view(view_name), "GetAnnotations") or []):
+        v = self.view(view_name)
+        self._on(v)
+        for an in (G(v, "GetAnnotations") or []):
             if G(an, "GetName") == name:
                 return an
         raise KeyError("%s / %s not found" % (view_name, name))
@@ -954,6 +1097,9 @@ class Drawing:
         lock = os.path.join(os.path.dirname(path), "~$" + os.path.basename(path))
         if os.path.exists(lock) and not in_place:          # in edit mode the lock is our own
             raise RuntimeError("the drawing is open in the user's SolidWorks; use the next version instead: %s" % path)
+        if len(self.sheet_names) > 1:                      # the file opens on sheet 1
+            G(self.d, "ActivateSheet", self.sheet_names[0])
+            self._active = self.sheet_names[0]
         self.sheet()
         G(self.d, "ForceRebuild3", False)
         if in_place:

@@ -93,7 +93,22 @@ SolidWorks 2025 SP5 한국어판, Python 3.12 + pywin32에서 확인했다. 대�
 
 | 증상 | 해결 |
 |---|---|
+| 탭 구멍이 누락으로 나온다(조사는 탭 드릴 Ø10.5를 본다) | 탭은 지름 치수가 아니라 지시선 주기 'Nx M12x1.5 탭 …'로 단다. `coverage`는 구멍 축 위 원에 붙은 탭 주기를 그 구멍 묶음의 주기로 센다 |
+| 필렛 R 치수가 엉뚱한 원(구멍 테두리)에 달려 MISMATCH | 필렛 곳의 모서리 중 그 R이 아닌 원은 `fedge`가 'edge'로 돌려줘서 `fillet_call`이 지시선 주기로 단다 |
 | 도면에 1 mm 남짓한 이중선이 생김(예: 팔 끝 1 × 0.76 경사면) | 사선 컷의 스케치 끝점이 벽면보다 1 mm 앞에서 끝나 남은 띠 면이다. 도면 문제가 아니라 모델 문제다. `survey.thin_faces`가 폭 < `thin_face_mm`인 띠를 찾고, 필렛·모따기 옆 랜드는 뺀다. 면을 만든 피처는 `IFace2.GetFeature`, 원 안 모서리의 피처는 `IEdge.GetTwoAdjacentFaces2`로 읽는다 |
+
+## 여러 장
+
+| 증상 | 해결 |
+|---|---|
+| `NewSheet3/4`가 '시트 형식/크기' 대화상자를 띄우고 멈춘다(옵션 `swDrawingShowSheetFormatDialog`(353)이 꺼져 있어도) | `swconn.dialog_guard(pid, ...)`로 **내 PID의** 그 대화상자만 닫는다(취소). 시트는 만들어진다 |
+| 새 시트에 표제란이 없다 | 템플릿이 가리키는 `.slddrt`가 이 PC에 없다(다른 회사 경로). 첫 시트에서 `ISheet.SaveFormat(path)`로 저장하고, 새 시트에 `SetTemplateName(path)` + `ReloadTemplate(False)` |
+| 빈 시트 복사(`EditCopy` + `PasteSheet`)는 빠르지만 가끔 실패한다 | Windows 클립보드를 거친다(사용자 클립보드를 덮어쓰고, 다른 프로그램이 쓰는 중이면 실패). 쓰지 않는다 |
+| `ISheet.SetName`이 실패를 돌려주는데 이름은 바뀌어 있다 | 반환값을 믿지 말고 `GetSheetNames`로 다시 읽는다 |
+| 여러 장 인쇄 | `PrintOut3`의 페이지 배열은 범위 쌍: `[1, n]`이 1~n쪽 |
+| `GetFirstView`/`GetNextView`는 활성 시트만 돈다 | `swconn.each_sheet(d)`로 시트를 하나씩 활성화하며 읽는다(인벤토리, 모서리) |
+| 부모 척도로 만든 단면을 `scale`로 키우면 이름표('A-A (1 : 1)')가 단면 선 위에 남는다 | 이름표는 그 뷰의 빈 글자 노트다. `D.section(..., scale=)`이 `D.label_below(v)`로 외곽 아래로 옮긴다 |
+| 단면 뒤로 다른 형상이 다 보인다(팔 단면에 몸통 전체) | `IDrSection.SetDisplayOnlySurfaceCut(True)` = `D.section(..., slice=True)` |
 
 ## 수정 모드
 

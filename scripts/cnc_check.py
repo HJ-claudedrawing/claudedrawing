@@ -136,12 +136,15 @@ def place(issues, inv):
             if not (o[0] <= q[0] <= o[2] and o[1] <= q[1] <= o[3]):
                 continue
             look = R[:, 2]
-            score = abs(np.dot(look, ax)) + (0.5 if v.get("sheet_x") and v.get("sheet_y") else 0)
+            # an axis-aligned view (plan, side, section, detail) always beats an isometric one: marks on a small
+            # iso view crowd it and say little about where to look
+            score = abs(np.dot(look, ax)) + (2.0 if v.get("sheet_x") and v.get("sheet_y") else 0)
             if best is None or score > best[0]:
-                best = (score, q[:2], v["name"])
+                best = (score, q[:2], v["name"], v.get("page", 0))
         if best is None:
             continue
-        marks.append({"x": float(best[1][0]), "y": float(best[1][1]), "view": best[2], "text": it["text"], "kind": it["kind"]})
+        marks.append({"x": float(best[1][0]), "y": float(best[1][1]), "view": best[2], "page": best[3], "text": it["text"],
+                      "kind": it["kind"]})
     # one small circle per spot; spots with the same problem share one label (CNC-k, or MDL-k for a model check)
     # and one comment
     groups = []
@@ -149,7 +152,7 @@ def place(issues, inv):
         pre = "MDL" if m["kind"] == "thin_face" else "CNC"
         g = next((g for g in groups if g["text"] == m["text"] and g["view"] == m["view"]), None)
         if g is None:
-            g = {"text": m["text"], "view": m["view"], "spots": [], "pre": pre, "n": 0}
+            g = {"text": m["text"], "view": m["view"], "page": m["page"], "spots": [], "pre": pre, "n": 0}
             groups.append(g)
         g["n"] += 1                                           # a face hidden behind another one still counts
         if not any(np.hypot(s[0] - m["x"], s[1] - m["y"]) < 0.5 for s in g["spots"]):
@@ -161,7 +164,7 @@ def place(issues, inv):
         lab = "%s-%d" % (g["pre"], count[g["pre"]])
         top = max(g["spots"], key=lambda s: (s[1], s[0]))
         for s in g["spots"]:
-            out.append({"x": s[0], "y": s[1], "r": 3.5, "label": lab if s == top else None, "view": g["view"],
+            out.append({"x": s[0], "y": s[1], "r": 3.5, "label": lab if s == top else None, "view": g["view"], "page": g["page"],
                         "text": "%s (%d곳): %s" % (lab, g["n"] if g["pre"] == "MDL" else len(g["spots"]), g["text"]), "group": lab})
     return out
 
@@ -215,4 +218,4 @@ if __name__ == "__main__":
     for i in R["issues"]:
         print("  %-13s at %s  %s" % (i["kind"], i["p"], i["text"]))
     for m in R["marks"]:
-        print("  mark %s in %s at sheet (%.1f, %.1f) r %.1f" % (m["label"], m["view"], m["x"], m["y"], m["r"]))
+        print("  mark %s in %s at sheet %d (%.1f, %.1f) r %.1f" % (m["label"], m["view"], m.get("page", 0) + 1, m["x"], m["y"], m["r"]))

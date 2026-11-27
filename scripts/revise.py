@@ -74,18 +74,22 @@ def _same(a, b, tol=0.5):
     return all(abs(x - y) <= tol for x, y in zip(sa[2], sb[2]))
 
 
+def _marked(it, regions):
+    """is the annotation's box inside a marked region of its own sheet?"""
+    return any(r.get("page", 0) == it.get("page", 0) and _touch(it.get("box"), r["box"]) for r in regions)
+
+
 def compare(before, after, regions):
-    boxes = [r["box"] for r in regions]
     B = {_key(i): i for i in before["items"] if i["type"] != "error"}
     A = {_key(i): i for i in after["items"] if i["type"] != "error"}
     out = {"changed_inside": [], "changed_outside": [], "removed_inside": [], "removed_outside": [], "added": []}
     for k, b in B.items():
-        inside = any(_touch(b.get("box"), x) for x in boxes)
+        inside = _marked(b, regions)
         a = A.get(k)
         if a is None:
             out["removed_inside" if inside else "removed_outside"].append(k)
         elif not _same(a, b):
-            inside = inside or any(_touch(a.get("box"), x) for x in boxes)
+            inside = inside or _marked(a, regions)
             out["changed_inside" if inside else "changed_outside"].append({"item": k, "before": _sig(b), "after": _sig(a)})
     for k, a in A.items():
         if k not in B:
@@ -114,7 +118,7 @@ if __name__ == "__main__":
         print("next version job:", job["work"])
         print("drawing copy    :", job["drawing"])
         for rg in res["regions"]:
-            print("%s %s comment: %s" % (rg["id"], rg["box"], rg["comment"].replace("\n", " / ")))
+            print("%s sheet %d %s comment: %s" % (rg["id"], rg.get("page", 0) + 1, rg["box"], rg["comment"].replace("\n", " / ")))
             for an in rg["annotations"]:
                 print("     %s / %s  %s value=%s" % (an["view"], an["name"], an["type"], an["value"]))
         print("now write an edit script with Drawing(job, edit=True) that changes only these, then: revise.py finish <job dir>")

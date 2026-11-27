@@ -6,7 +6,9 @@ Inputs: <work>/survey.json (from survey.py), the drawing (read through inventory
 optional <work>/waivers.json: [{"what": "plane z 24.6", "reason": "주석 5"}, {"what": "R2.5", ...}].
 
 Checks
- 1. hole sets: callout quantity per diameter = holes found; text has 관통 / DP n / ⌴ / P.C.D as needed
+ 1. hole sets: callout quantity per diameter = holes found; text has 관통 / DP n / ⌴ / P.C.D as needed.
+    A tapped hole (the survey sees its tap drill, e.g. Ø10.5 for M12x1.5) is called out by a leader note
+    'Nx M12x1.5 탭 ...' attached to its edge instead of a diameter dimension
  2. positions: on each axis, every plane position (outer faces, steps, pocket walls and floors) and
     every hole centre must be connected to the datum through linear dimensions
     (a dimension symmetric about a connected position connects both ends; P.C.D callouts locate their holes)
@@ -220,13 +222,20 @@ def check(S, I, waivers=(), prefs=None):
             continue
         arc = next((e for e in d["entities"] if e.get("kind") == "arc"), None)
         callouts.append({"d": d, "arc": arc, "n": _hole_n(_part(d["text"], 1)), "dia": d["value"]})
+    tap_word = prefs.get("word_tap", "탭")
+    for nt in notes:                                         # tap notes: 'Nx M12x1.5 탭 관통' on the hole's edge
+        first = str(nt.get("text") or "").splitlines()[0] if nt.get("text") else ""
+        if not re.search(r"(^|[^A-Za-z])M\d", first) or tap_word not in first:
+            continue
+        arc = next((e for e in nt.get("entities", []) if e.get("kind") == "arc"), None)
+        callouts.append({"d": nt, "arc": arc, "n": _hole_n(first), "dia": None, "tap": True})
     pcd_sets = set()
     for si, hs in enumerate(S["hole_sets"]):
         g = hs["sig"]
         ax = np.array(hs["axis"], float)
         mine = []
         for c in callouts:
-            if abs(c["dia"] - g["dia"]) > TOL or c["arc"] is None or "c" not in c["arc"]:
+            if (not c.get("tap") and abs(c["dia"] - g["dia"]) > TOL) or c["arc"] is None or "c" not in c["arc"]:
                 continue
             cax = np.array(c["arc"].get("ax", [0, 0, 1]))
             if abs(abs(np.dot(cax, ax)) - 1) > 1e-3:
@@ -242,8 +251,7 @@ def check(S, I, waivers=(), prefs=None):
         if n_called != hs["count"]:
             problems.append("callout quantity %d, part has %d" % (n_called, hs["count"]))
         for c in mine:
-            t = c["d"]["text"]
-            full = " ".join(str(_part(t, k)) for k in (1, 2, 3, 4))
+            full = _text(c["d"]).replace("Ø", "<MOD-DIAM>")
             if g["thru"] and prefs.get("word_thru", "관통") not in full:
                 problems.append("'%s' missing (thru hole)" % prefs.get("word_thru", "관통"))
             if not g["thru"] and g.get("depth") and ("DP" not in full or _num(g["depth"]) not in full):

@@ -4,7 +4,7 @@
 
  1. part file unchanged (sha256 against the job)        -> stop if it changed
  2. build log: MISMATCH / lookup failures
- 3. print the PDF (Microsoft Print to PDF, calibrated; the template the build used is recorded in it)
+ 3. print the PDF (Microsoft Print to PDF, one page per sheet, calibrated; the template the build used is recorded in it)
     and, from the same open drawing, the annotation inventory (<work>/inventory.json). Only notes get
     their sheet box here; revise.py finish asks for every box (its before/after comparison needs them)
  4. layout lint on the PDF (+ <work>/issues.png)
@@ -64,7 +64,8 @@ def run(job, keep_sw=False, boxes=False):
     rep["coverage"] = cov
     cnc = cnc_check.run(job, pdf=True)
     rep["cnc"] = cnc
-    pdfout.render(job["pdf"], os.path.join(job["work"], "sheet.png"), 90)
+    for k in range(rep["calibration"].get("pages", 1)):             # sheet.png, sheet_2.png, ...
+        pdfout.render(job["pdf"], os.path.join(job["work"], "sheet.png" if k == 0 else "sheet_%d.png" % (k + 1)), 90, page=k)
     jobmod.verify_part(job)
     json.dump(rep, open(os.path.join(job["work"], "report.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
     if not keep_sw:
@@ -77,7 +78,8 @@ def summary(rep):
     L = ["drawing : %s" % rep["drawing"], "pdf     : %s" % rep["pdf"],
          "part untouched: %s" % rep["part_untouched"],
          "dimension MISMATCH: %d   lookup failures: %d" % (rep["mismatch"], rep["lookup_failures"]),
-         "layout issues: %d%s" % (len(rep["layout_issues"]), "  (see issues.png in the job dir)" if rep["layout_issues"] else ""),
+         "layout issues: %d%s" % (len(rep["layout_issues"]), "  (see issues.png / issues_<sheet>.png in the job dir)"
+                                  if rep["layout_issues"] else ""),
          "coverage missing: %d" % cov["missing_total"]]
     import coverage
     if cov["missing_total"]:
