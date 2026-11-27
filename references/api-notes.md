@@ -15,6 +15,8 @@ SolidWorks 2025 SP5 한국어판, Python 3.12 + pywin32에서 확인했다. 대�
 | 외부 프로그램의 COM 호출이 기본 상태에서 한 번에 약 2.7 ms. SolidWorks가 호출마다 별도 명령으로 처리하기 때문 | `swconn.get_sw()`가 내 인스턴스에 `CommandInProgress = True`를 켬 → 호출당 0.1~0.16 ms(모서리 669개 읽기 53초 → 3.3초). `finish()`와 각 프로세스 종료 때 끔 |
 | `CommandInProgress`가 켜져 있으면 주석의 `GetExtent`가 갱신되지 않음. 글자 높이를 바꾸거나 옮긴 직후 재면 이전 크기·위치가 나와 주석 블록이 시트 밖으로 감 | 놓고 재는 코드(`note`, `notes`, `scale_text`, 템플릿 분석), 인벤토리 읽기, 인쇄는 `with swconn.live(sw):` 안에서 실행(끄고 다시 켬, 중첩 가능) |
 | `CommandInProgress`는 개수를 셈: True를 두 번 켜면 False도 두 번 해야 꺼짐. 앞 프로세스가 켜 둔 채 끝나면 다음 프로세스에서 한 번 끄는 것으로는 안 꺼짐 | `command_in_progress()`: 이미 켜져 있으면 다시 켜지 않음. 끌 때는 False가 읽힐 때까지 반복. 프로세스가 끝날 때(`atexit`) 끔 |
+| 주석의 표시 상자(`GetDisplayData`)를 읽으면 주석당 약 40 ms(94개에 13.7초). 이 상자는 PDF 표시 위치 찾기와 수정 전후 비교에만 쓰임 | `finalize`는 `inventory.read_open(d, boxes=False)`: 표시 데이터 없이 빠른 상태로 읽고 노트 상자(`GetExtent`)만 `live`에서 잼(0.8초, 나머지 값은 같음). `markup`과 `revise finish`는 `boxes=True` |
+| 인쇄가 끝났는지 1초 간격으로 보면 최소 2초 대기 | 0.2초 간격, 크기 0.6초 동안 그대로 + 끝에 `%%EOF` + PyMuPDF로 열림(`pdfout._pdf_done`) |
 | pywin32가 메서드가 돌려준 객체마다 형식을 다시 물음(`GetTypeInfo`+`GetTypeAttr`, 숨은 왕복 2번). `GetTwoAdjacentFaces2`가 2.7 ms가 아니라 28 ms | `swconn._Lazy`: 돌려받은 객체를 처음 속성을 읽을 때까지 포장하지 않음. `E(obj, ...)`, 인자로 넘기기, `==`는 추가 호출 없음. 의심되면 `CLAUDEDRAWING_SLOW_COM=1`로 둘 다 끄고 비교 |
 | 파트 형상 읽기가 수천 번 호출(면 265·모서리 669개) | `survey.py`가 면·모서리를 한 번 읽어 `%TEMP%/claudedrawing/_geometry/<파트 sha256>.npz`에 저장하고, `cnc_check.py`는 파트 파일이 같으면 이것을 씀. 의심되면 `cnc_check.py <job> --no-cache` 또는 파일 삭제 |
 

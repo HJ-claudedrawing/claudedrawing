@@ -143,10 +143,10 @@ python scripts/markup.py "<표시된.pdf>" --out <json>   # 고치기 전에 표
 - 메모가 형상 변경이면(예: "R3으로") 도면만 고치지 않는다. 모델 수정이 필요하다고 보고한다.
 
 ```
-python scripts/revise.py finish <work>             # 비교 + 인쇄 + 배치 검사
+python scripts/revise.py finish <work> [--keep-sw]   # finalize 전부(인쇄·배치·누락·CNC·파트 해시) + 전후 비교
 ```
 - `CHANGED OUTSIDE MARKS`가 0이어야 한다. 0이 아니면 표시 밖이 바뀐 것이니 원인을 찾아 되돌린다.
-- 이어서 `finalize.py <work>`로 누락 검사와 CNC 검사를 다시 한다.
+- `finish`가 `finalize.py`의 검사를 모두 하므로 `finalize.py`를 따로 돌리지 않는다. 요약 형식도 같다.
 
 ## 5. 문제가 생기면
 

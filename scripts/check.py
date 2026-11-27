@@ -82,6 +82,45 @@ def _crosses(seg, box):
     return u0 < u1 - 1e-9
 
 
+def _crosses_many(S, box):
+    """_crosses for every row of S (n x 4) against one box, as a bool array (same arithmetic, in numpy)"""
+    if not len(S):
+        return np.zeros(0, bool)
+    x0, y0, x1, y1 = S[:, 0], S[:, 1], S[:, 2], S[:, 3]
+    dx, dy = x1 - x0, y1 - y0
+    u0, u1 = np.zeros(len(S)), np.ones(len(S))
+    ok = np.ones(len(S), bool)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for p, q in zip((-dx, dx, -dy, dy), (x0 - box[0], box[2] - x0, y0 - box[1], box[3] - y0)):
+            par = np.abs(p) < 1e-12
+            ok &= ~(par & (q < 0))
+            t = q / np.where(par, 1.0, p)
+            u0 = np.where(~par & (p < 0), np.maximum(u0, t), u0)
+            u1 = np.where(~par & (p >= 0), np.minimum(u1, t), u1)
+    return ok & (u0 < u1 - 1e-9)
+
+
+def template_for(c, spans=()):
+    """The blank-template record for a printed drawing: the template recorded at build time (the calibration's
+    'template'). Older PDFs carry none: then the cached template of that sheet size whose blank print has the
+    most title-block words in common with the drawing (Korean and English A1 have the same size; subtracting
+    the wrong blank would report its title-block text as problems or hide real intrusions)."""
+    same = [t for t in tplmod._cache().values() if abs(t["sheet"][0] - c["sheet"][0]) < 0.5
+            and abs(t["sheet"][1] - c["sheet"][1]) < 0.5 and os.path.exists(t.get("blank_pdf", ""))]
+    want = c.get("template")
+    if want:
+        k = os.path.normcase(os.path.abspath(want))
+        hit = [t for t in same if os.path.normcase(os.path.abspath(t["path"])) == k]
+        if hit:
+            return hit[0]
+        print("!! layout check: the drawing's template %s has no blank print in the template cache "
+              "(python template.py info <template>)" % want)
+    if len(same) > 1:
+        words = {s["text"] for s in spans}
+        same.sort(key=lambda t: -len(words & {lb["text"] for lb in t.get("labels", [])}))
+    return same[0] if same else None
+
+
 def lint(pdf):
     import pymupdf
     c = pdfout.read_meta(pdf)
@@ -93,13 +132,7 @@ def lint(pdf):
     spans = _spans(page, c)
     segs = _segs(page, c)
     # template content
-    tinfo = None
-    for t in tplmod._cache().values():
-        if abs(t["sheet"][0] - c["sheet"][0]) < 0.5 and abs(t["sheet"][1] - c["sheet"][1]) < 0.5 and os.path.exists(t.get("blank_pdf", "")):
-            if c.get("template") in (None, t["path"]) or True:
-                tinfo = t
-                if c.get("template") == t["path"]:
-                    break
+    tinfo = template_for(c, spans)
     if tinfo:
         bc = pdfout.read_meta(tinfo["blank_pdf"])
         bp = pymupdf.open(tinfo["blank_pdf"])[0]
@@ -113,30 +146,32 @@ def lint(pdf):
     blocked = (tinfo or {}).get("blocked", [])
     frame = (tinfo or {}).get("frame")
     issues = []
-    # text vs text
-    for i in range(len(spans)):
-        for j in range(i + 1, len(spans)):
-            a, b = spans[i], spans[j]
-            if _overlap(_shrink(a["box"], 0.3), _shrink(b["box"], 0.3)) > 0.5:
+    # text vs text (every pair; one row of the pair table at a time)
+    if spans:
+        B = np.array([_shrink(s["box"], 0.3) for s in spans])
+        for i in range(len(spans)):
+            w = np.minimum(B[i, 2], B[i + 1:, 2]) - np.maximum(B[i, 0], B[i + 1:, 0])
+            h = np.minimum(B[i, 3], B[i + 1:, 3]) - np.maximum(B[i, 1], B[i + 1:, 1])
+            ov = np.where((w > 0) & (h > 0), w * h, 0.0)
+            for j in np.nonzero(ov > 0.5)[0] + i + 1:
+                a, b = spans[i], spans[j]
                 issues.append({"kind": "text-text", "texts": [a["text"], b["text"]], "box": _union(a["box"], b["box"])})
-    # lines through text
-    for s in spans:
-        bx = s["box"]
-        h = bx[3] - bx[1]
-        inner = [bx[0] + 0.4, bx[1] + 0.3 * h, bx[2] - 0.4, bx[3] - 0.3 * h]
-        if inner[2] <= inner[0] or inner[3] <= inner[1]:
-            continue
-        grow = [bx[0] - 1, bx[1] - 1, bx[2] + 1, bx[3] + 1]
-        hits = 0
-        for g in segs:
-            L = np.hypot(g[2] - g[0], g[3] - g[1])
-            inside = grow[0] <= min(g[0], g[2]) and max(g[0], g[2]) <= grow[2] and grow[1] <= min(g[1], g[3]) and max(g[1], g[3]) <= grow[3]
-            if inside and L < 2.5 * h:
-                continue                                  # glyph strokes of drawn symbols (⌴, ↧, Ø ...)
-            if _crosses(g, inner):
-                hits += 1
-        if hits:
-            issues.append({"kind": "line-through-text", "texts": [s["text"]], "lines": hits, "box": bx})
+    # lines through text (all segments against one text box at a time)
+    if len(segs):
+        L = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+        gx0, gx1 = np.minimum(segs[:, 0], segs[:, 2]), np.maximum(segs[:, 0], segs[:, 2])
+        gy0, gy1 = np.minimum(segs[:, 1], segs[:, 3]), np.maximum(segs[:, 1], segs[:, 3])
+        for s in spans:
+            bx = s["box"]
+            h = bx[3] - bx[1]
+            inner = [bx[0] + 0.4, bx[1] + 0.3 * h, bx[2] - 0.4, bx[3] - 0.3 * h]
+            if inner[2] <= inner[0] or inner[3] <= inner[1]:
+                continue
+            grow = [bx[0] - 1, bx[1] - 1, bx[2] + 1, bx[3] + 1]
+            glyph = (grow[0] <= gx0) & (gx1 <= grow[2]) & (grow[1] <= gy0) & (gy1 <= grow[3]) & (L < 2.5 * h)
+            hits = int(np.count_nonzero(~glyph & _crosses_many(segs, inner)))   # glyph: strokes of drawn symbols (⌴, ↧, Ø ...)
+            if hits:
+                issues.append({"kind": "line-through-text", "texts": [s["text"]], "lines": hits, "box": bx})
     # annotations inside title block / revision table / outside the frame
     for s in spans:
         cx, cy = (s["box"][0] + s["box"][2]) / 2, (s["box"][1] + s["box"][3]) / 2
@@ -148,13 +183,14 @@ def lint(pdf):
                 break
         if frame and not _inside(s["box"], [frame[0] - 0.5, frame[1] - 0.5, frame[2] + 0.5, frame[3] + 0.5]):
             issues.append({"kind": "text-outside-frame", "texts": [s["text"]], "box": s["box"]})
-    for g in segs:
+    if len(segs) and blocked:
+        hit = np.zeros(len(segs), bool)
         for b in blocked:
-            if _crosses(g, _shrink(b, 0.8)):
-                issues.append({"kind": "line-into-template-box", "texts": [], "box": [min(g[0], g[2]), min(g[1], g[3]), max(g[0], g[2]), max(g[1], g[3])]})
-                break
+            hit |= _crosses_many(segs, _shrink(b, 0.8))
+        for g in segs[hit]:                               # one issue per segment, in drawing order
+            issues.append({"kind": "line-into-template-box", "texts": [], "box": [min(g[0], g[2]), min(g[1], g[3]), max(g[0], g[2]), max(g[1], g[3])]})
     for it in issues:
-        it["box"] = [round(x, 1) for x in it["box"]]
+        it["box"] = [round(float(x), 1) for x in it["box"]]
     return issues, c
 
 

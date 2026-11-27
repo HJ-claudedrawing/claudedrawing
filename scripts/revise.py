@@ -2,7 +2,8 @@
 
     python revise.py start  <annotated.pdf> [--ref original.pdf]  -> markup + job for the next version (copy of the drawing)
     (Claude writes and runs an edit script:  D = Drawing(job, edit=True); D.move_ann(...); ...; D.save())
-    python revise.py finish <job dir>            -> before/after comparison, PDF, CNC marks, lint, coverage
+    python revise.py finish <job dir> [--keep-sw] -> everything finalize.py does (PDF, lint, coverage, CNC marks,
+                                                     part hash) + the before/after comparison; no separate finalize
 
 finish fails loudly when an annotation OUTSIDE every marked region changed or disappeared, or when
 the part file changed since the previous version (the views would follow the new geometry).
@@ -23,7 +24,7 @@ def _touch(a, b, grow=2.0):
 
 
 def start(pdf, ref=None):
-    res, mpath = markmod.run(pdf, ref=ref)
+    res, mpath, before = markmod.run(pdf, ref=ref, with_inventory=True)
     if not res["regions"]:
         raise SystemExit("no marks in the PDF: nothing to revise (annotations and coloured pen strokes are read, not scans)")
     prev = res["drawing"]
@@ -35,15 +36,19 @@ def start(pdf, ref=None):
     if prev_job and prev_job["part_sha256"] != job["part_sha256"]:
         notes.append("!! the part changed since %s: views will show the NEW geometry (not only the marked places)" % prev_stem)
     if prev_job and os.path.exists(os.path.join(prev_work, "survey.json")) and not notes:
-        shutil.copyfile(os.path.join(prev_work, "survey.json"), os.path.join(job["work"], "survey.json"))
+        for f in ("survey.json", "waivers.json"):    # waivers too: otherwise every revision reports them missing again
+            if os.path.exists(os.path.join(prev_work, f)):
+                shutil.copyfile(os.path.join(prev_work, f), os.path.join(job["work"], f))
     os.makedirs(job["out_dir"], exist_ok=True)
     shutil.copyfile(prev, job["drawing"])
     json.dump(res, open(os.path.join(job["work"], "markup.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    from swconn import get_sw
-    import inventory
-    sw, pid = get_sw()
-    before = inventory.read(sw, job["drawing"])
+    # 'before' = the inventory markup just read from the previous version: the copy has the same bytes. Only a
+    # title-block note that shows the file name differs, so the old name is swapped for the new one
+    new_stem = os.path.splitext(os.path.basename(job["drawing"]))[0]
+    before = json.loads(json.dumps(before, ensure_ascii=False).replace(prev_stem, new_stem))
     json.dump(before, open(os.path.join(job["work"], "before_inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    if prev_job and prev_job.get("template"):
+        job["template"] = prev_job["template"]
     job["revision_of"] = prev
     job["markup_pdf"] = os.path.abspath(pdf)
     json.dump(job, open(os.path.join(job["work"], "job.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -88,21 +93,15 @@ def compare(before, after, regions):
     return out
 
 
-def finish(job):
-    from swconn import get_sw
-    import inventory
-    import pdfout
-    import check
-    sw, pid = get_sw()
+def finish(job, keep_sw=False):
+    """finalize (PDF, lint, coverage, CNC, part hash; inventory with every box) + before/after comparison"""
+    import finalize
     before = json.load(open(os.path.join(job["work"], "before_inventory.json"), encoding="utf-8"))
     regions = json.load(open(os.path.join(job["work"], "markup.json"), encoding="utf-8"))["regions"]
-    after = inventory.read(sw, job["drawing"])
-    json.dump(after, open(os.path.join(job["work"], "inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    rep, after = finalize.run(job, keep_sw=keep_sw, boxes=True)
     diff = compare(before, after, regions)
     json.dump(diff, open(os.path.join(job["work"], "revision_diff.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
-    pdfout.print_pdf(sw, job["drawing"], job["pdf"])
-    issues, _ = check.lint(job["pdf"])
-    return diff, issues
+    return diff, rep
 
 
 if __name__ == "__main__":
@@ -120,17 +119,18 @@ if __name__ == "__main__":
                 print("     %s / %s  %s value=%s" % (an["view"], an["name"], an["type"], an["value"]))
         print("now write an edit script with Drawing(job, edit=True) that changes only these, then: revise.py finish <job dir>")
     elif cmd == "finish":
+        import finalize
         job = jobmod.load_job(sys.argv[2])
-        diff, issues = finish(job)
+        diff, rep = finish(job, keep_sw="--keep-sw" in sys.argv)
         bad = diff["changed_outside"] + diff["removed_outside"]
+        print(finalize.summary(rep))
         print("changed inside marks :", len(diff["changed_inside"]))
         print("removed inside marks :", len(diff["removed_inside"]))
         print("added                :", len(diff["added"]))
         print("CHANGED OUTSIDE MARKS:", len(bad))
         for b in bad:
             print("   !!", b)
-        print("layout issues        :", len(issues))
-        print("pdf                  :", job["pdf"])
-        sys.exit(1 if bad else 0)
+        worse = rep["mismatch"] or rep["lookup_failures"] or rep["layout_issues"] or rep["coverage"]["missing_total"]
+        sys.exit(1 if bad or worse else 0)
     else:
         print(__doc__)

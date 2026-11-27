@@ -4,7 +4,9 @@
 
  1. part file unchanged (sha256 against the job)        -> stop if it changed
  2. build log: MISMATCH / lookup failures
- 3. print the PDF (Microsoft Print to PDF, calibrated)
+ 3. print the PDF (Microsoft Print to PDF, calibrated; the template the build used is recorded in it)
+    and, from the same open drawing, the annotation inventory (<work>/inventory.json). Only notes get
+    their sheet box here; revise.py finish asks for every box (its before/after comparison needs them)
  4. layout lint on the PDF (+ <work>/issues.png)
  5. coverage check against the survey
  6. CNC check (+ thin faces from the survey, MDL-k), red circles added to the PDF as comments.
@@ -21,8 +23,9 @@ sys.path.insert(0, HERE)
 import job as jobmod
 
 
-def run(job, keep_sw=False):
-    from swconn import get_sw, finish
+def run(job, keep_sw=False, boxes=False):
+    """boxes=True: the inventory gets every annotation's sheet box (revise.py finish); returns (report, inventory)"""
+    from swconn import get_sw, finish, close, live
     import pdfout
     import check
     import coverage
@@ -31,19 +34,30 @@ def run(job, keep_sw=False):
     rep = {"job": job["work"], "drawing": job["drawing"], "pdf": job["pdf"]}
     jobmod.verify_part(job)
     rep["part_untouched"] = True
+    sf = os.path.join(job["work"], "survey.json")
+    if not os.path.exists(sf):
+        raise SystemExit("no survey.json in %s: run survey.py on the part first" % job["work"])
     logf = os.path.join(job["work"], "build.log")
     log = open(logf, encoding="utf-8").read() if os.path.exists(logf) else ""
     rep["mismatch"] = log.count("MISMATCH (")
     rep["lookup_failures"] = sum(1 for s in log.splitlines() if ("not found" in s or " failed" in s or "missing" in s or " EXC " in s))
     sw, pid = get_sw()
-    rep["calibration"] = pdfout.print_pdf(sw, job["drawing"], job["pdf"])
+    meta = {"template": job["template"]} if job.get("template") else None
+    rep["calibration"], d = pdfout.print_pdf(sw, job["drawing"], job["pdf"], extra_meta=meta, keep_open=True)
+    try:
+        if boxes:
+            with live(sw):
+                inv = inventory.read_open(d, True, sw)
+        else:
+            inv = inventory.read_open(d, False, sw)
+    finally:
+        close(sw, d)
+    json.dump(inv, open(os.path.join(job["work"], "inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     issues, _ = check.lint(job["pdf"])
     rep["layout_issues"] = issues
     if issues:
         check.picture(job["pdf"], issues, os.path.join(job["work"], "issues.png"))
-    S = json.load(open(os.path.join(job["work"], "survey.json"), encoding="utf-8"))
-    inv = inventory.read(sw, job["drawing"])
-    json.dump(inv, open(os.path.join(job["work"], "inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    S = json.load(open(sf, encoding="utf-8"))
     wf = os.path.join(job["work"], "waivers.json")
     W = json.load(open(wf, encoding="utf-8")) if os.path.exists(wf) else []
     cov = coverage.check(S, inv, W, jobmod.load_prefs())
@@ -55,7 +69,7 @@ def run(job, keep_sw=False):
     json.dump(rep, open(os.path.join(job["work"], "report.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
     if not keep_sw:
         finish()
-    return rep
+    return (rep, inv) if boxes else rep
 
 
 def summary(rep):

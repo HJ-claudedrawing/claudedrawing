@@ -95,8 +95,10 @@ class Drawing:
             self.d = open_rw(self.sw, p)
             props = list(G(G(self.d, "GetCurrentSheet"), "GetProperties2"))
             W, H = props[5] * 1000, props[6] * 1000
-            self.tinfo = next((t for t in tplmod._cache().values() if abs(t["sheet"][0] - W) < 0.5 and abs(t["sheet"][1] - H) < 0.5),
-                              {"sheet": [W, H], "frame": [10, 10, W - 10, H - 10], "blocked": [], "fields": []})
+            same = [t for t in tplmod._cache().values() if abs(t["sheet"][0] - W) < 0.5 and abs(t["sheet"][1] - H) < 0.5]
+            want = os.path.normcase(os.path.abspath(self.job["template"])) if self.job.get("template") else None
+            same.sort(key=lambda t: os.path.normcase(os.path.abspath(t["path"])) != want)   # the template it was built from first
+            self.tinfo = same[0] if same else {"sheet": [W, H], "frame": [10, 10, W - 10, H - 10], "blocked": [], "fields": []}
             self.tpl = self.tinfo.get("path")
         elif template:
             self.tpl = template
@@ -961,6 +963,9 @@ class Drawing:
         else:
             save_as(self.d, path)
         w = self.job["work"]
+        if self.tpl and path == self.job["drawing"]:          # finalize prints it into the PDF: the layout check
+            self.job["template"] = self.tpl                    # then removes exactly this template's content
+            json.dump(self.job, open(os.path.join(w, "job.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         json.dump(self.records, open(os.path.join(w, "build_records.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         open(os.path.join(w, "build.log"), "w", encoding="utf-8").write("\n".join(self.LOG))
         mism = sum(1 for r in self.records if r.get("mismatch"))

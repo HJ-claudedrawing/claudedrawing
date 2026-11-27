@@ -26,7 +26,8 @@
    - 형상 변경 요청(R, 길이 값 자체)은 도면을 고치지 않고 "모델 수정 필요"로 보고한다.
    - 메모가 애매하면 사용자에게 묻는다.
 3. `python <work>/revise.py <work>`
-4. `python scripts/revise.py finish <work>`
+4. `python scripts/revise.py finish <work>` (SolidWorks를 계속 쓸 거면 `--keep-sw`)
+   - `finalize.py`가 하는 일(인쇄, 배치·누락·CNC 검사, 파트 해시)을 모두 하고 전후 비교를 더한다. `finalize.py`를 따로 돌리지 않는다.
    - `CHANGED OUTSIDE MARKS: 0`을 확인한다(표시 밖은 그대로).
    - `changed inside`와 `added`가 의도와 맞는지 본다.
-5. `python scripts/finalize.py <work>`로 누락·CNC를 다시 검사하고 결과를 보고한다.
+   - 요약(MISMATCH, 배치, 누락, CNC)을 보고한다.

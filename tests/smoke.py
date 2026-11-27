@@ -1,4 +1,4 @@
-"""End-to-end smoke test (needs SolidWorks). About 10-15 minutes.
+"""End-to-end smoke test (needs SolidWorks). About 5 minutes.
 
     python tests/smoke.py [--fresh-home]
 
@@ -9,8 +9,9 @@ Checks: demo parts match their spec volume; bracket and flange drawings build wi
 0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners, using the
 geometry the survey cached, with the same result as a fresh read;
 the bracket's fillet feature is found at both places, and removing its callout makes coverage
-report both places missing; the demo parts have no thin faces (no false MDL marks); a simulated PDF
-markup changes only the marked callout in v2; a pen ring flattened by a browser save (no annotation,
+report both places missing; the demo parts have no thin faces (no false MDL marks); finalize's quick
+inventory equals a full read except for the dimension boxes it skips; a simulated PDF markup changes
+only the marked callout in v2, and `revise finish` also does finalize's checks with the template recorded; a pen ring flattened by a browser save (no annotation,
 no metadata, our CNC circles baked in) is still found as the one mark.
 """
 import json
@@ -54,6 +55,8 @@ def check(name, cond, detail=""):
 shutil.rmtree(OUT, ignore_errors=True)
 print(run(os.path.join(ROOT, "examples", "make_demo_parts.py"), PARTS)[-400:])
 sys.path.insert(0, S)
+import pdfout
+pdfout_meta = lambda p: pdfout.read_meta(p) or {}
 
 for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "build_demo_flange.py")):
     out = run(os.path.join(S, "survey.py"), os.path.join(PARTS, part + ".SLDPRT"))
@@ -102,12 +105,24 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
         I_["items"] = [i for i in I_["items"] if not (i["type"] == "dim" and i.get("dim_type") == 5 and abs(i["value"] - 5) < 0.01)]
         miss = [p["id"] for f in covmod.check(S_, I_, [], {})["fillets"] for p in f["places"] if p["status"] == "missing"]
         check("coverage catches a removed fillet callout", len(miss) == 2, str(miss))
-        bracket_work, bracket_pdf = work, rep["pdf"]
+        bracket_work, bracket_pdf, bracket_drw, bracket_rep = work, rep["pdf"], rep["drawing"], rep
     else:
         check("flange CNC clean", not rep["cnc"]["issues"])
 
+# ---- finalize reads the inventory quickly (sheet boxes for notes only): everything else must equal a full read
+full = os.path.join(TMP, "bracket_inventory_full.json")
+run(os.path.join(S, "inventory.py"), bracket_drw, full)
+inv = json.load(open(full, encoding="utf-8"))
+quick = json.load(open(os.path.join(bracket_work, "inventory.json"), encoding="utf-8"))
+strip = lambda L: [{k: v for k, v in i.items() if k not in ("box", "full_box")} for i in L]
+nb = lambda L: [i["box"] for i in L if i["type"] == "note"]
+same_notes = len(nb(inv["items"])) == len(nb(quick["items"])) and all(
+    a and b and max(abs(x - y) for x, y in zip(a, b)) < 0.5 for a, b in zip(nb(inv["items"]), nb(quick["items"])))
+check("finalize's quick inventory = full read (note boxes within 0.5 mm)",
+      inv["views"] == quick["views"] and strip(inv["items"]) == strip(quick["items"]) and same_notes,
+      "%d / %d items" % (len(quick["items"]), len(inv["items"])))
+
 # ---- markup loop on the bracket: circle the 2x Ø5.5 callout and ask to move it
-inv = json.load(open(os.path.join(bracket_work, "inventory.json"), encoding="utf-8"))
 target = next(i for i in inv["items"] if i["type"] == "dim" and i.get("dim_type") == 6 and abs(i["value"] - 5.5) < 0.01)
 b = target["box"]
 marked = os.path.join(TMP, "smoke_marked.pdf")
@@ -122,8 +137,13 @@ open(edit, "w", encoding="utf-8").write(
     "import sys\nsys.path.insert(0, %r)\nimport job as jobmod\nfrom drawlib import Drawing\n"
     "D = Drawing(jobmod.load_job(sys.argv[1]), edit=True)\nD.move_ann(%r, %r, (140, 151))\nD.save()\n" % (S, target["view"], target["name"]))
 run(edit, w2)
-out = run(os.path.join(S, "revise.py"), "finish", w2, ok_codes=(0, 1))
+out = run(os.path.join(S, "revise.py"), "finish", w2, "--keep-sw", ok_codes=(0, 1))
 diff = json.load(open(os.path.join(w2, "revision_diff.json"), encoding="utf-8"))
+rep2 = json.load(open(os.path.join(w2, "report.json"), encoding="utf-8"))
+check("revise finish also ran finalize (report, CNC marks, coverage)",
+      rep2["part_untouched"] and len(rep2["cnc"]["marks"]) == len(bracket_rep["cnc"]["marks"]) and rep2["coverage"]["missing_total"] == 0
+      and pdfout_meta(bracket_pdf).get("template") and pdfout_meta(rep2["pdf"]).get("template") == pdfout_meta(bracket_pdf).get("template"),
+      "marks %d, missing %d, template %s" % (len(rep2["cnc"]["marks"]), rep2["coverage"]["missing_total"], pdfout_meta(rep2["pdf"]).get("template")))
 check("v2: marked callout changed", len(diff["changed_inside"]) >= 1)
 check("v2: nothing outside the mark changed", not diff["changed_outside"] and not diff["removed_outside"], str(diff["changed_outside"])[:200])
 

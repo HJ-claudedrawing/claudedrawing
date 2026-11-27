@@ -124,13 +124,35 @@ def read_meta(pdf):
     return None
 
 
-def print_pdf(sw, drawing, pdf, printer="Microsoft Print to PDF", extra_meta=None):
-    """Print sheet 1 of a saved drawing to PDF. Returns the calibration dict."""
+def print_pdf(sw, drawing, pdf, printer="Microsoft Print to PDF", extra_meta=None, keep_open=False):
+    """Print sheet 1 of a saved drawing to PDF. Returns the calibration dict, or (calibration, open drawing)
+    with keep_open=True (finalize reads the inventory from the same open; the caller closes it)."""
     with live(sw):                               # a few calls; printing and note extents as SW does them
-        return _print_pdf(sw, drawing, pdf, printer, extra_meta)
+        return _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open)
 
 
-def _print_pdf(sw, drawing, pdf, printer, extra_meta):
+def _pdf_done(pdf, last, stable):
+    """(size, stable count, done): the printer driver has finished the file when its size has not changed for
+    3 polls (0.6 s), it ends with %%EOF and it opens as a PDF"""
+    if not os.path.exists(pdf):
+        return -1, 0, False
+    s = os.path.getsize(pdf)
+    stable = stable + 1 if s == last and s > 2000 else 0
+    if stable < 3:
+        return s, stable, False
+    try:
+        with open(pdf, "rb") as f:
+            f.seek(max(0, s - 1024))
+            if b"%%EOF" not in f.read():
+                return s, stable, False
+        import pymupdf
+        with pymupdf.open(pdf) as doc:
+            return s, stable, doc.page_count > 0
+    except Exception:
+        return s, stable, False
+
+
+def _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open=False):
     import pymupdf
     close_drawings(sw)
     sw.UserControlBackground = True
@@ -152,15 +174,14 @@ def _print_pdf(sw, drawing, pdf, printer, extra_meta):
     if os.path.exists(pdf):
         os.remove(pdf)
     G(d, "Extension").PrintOut3(ivec([1]), 1, True, printer, pdf, False)
-    last = -1
-    for _ in range(120):
-        time.sleep(1)
-        if os.path.exists(pdf):
-            s = os.path.getsize(pdf)
-            if s == last and s > 2000:
-                break
-            last = s
-    close(sw, d)
+    last, stable, end = -1, 0, time.monotonic() + 120
+    while time.monotonic() < end:
+        time.sleep(0.2)
+        last, stable, done = _pdf_done(pdf, last, stable)
+        if done:
+            break
+    if not keep_open:
+        close(sw, d)
     if not os.path.exists(pdf):
         raise RuntimeError("printing produced no PDF")
     doc = pymupdf.open(pdf)
@@ -178,7 +199,7 @@ def _print_pdf(sw, drawing, pdf, printer, extra_meta):
     if res and len(bad) > len(res) / 2:
         print("!! calibration check: printed notes are off by more than 3 mm:", bad[:5])
     write_meta(pdf, c)
-    return c
+    return (c, d) if keep_open else c
 
 
 def render(pdf, png, dpi=100, clip=None):

@@ -249,9 +249,17 @@ def locate(regions, inv, edges_by_view=None):
 
 def view_edges(sw, drawing):
     """visible model edges per view with their sheet boxes (for 'what geometry is inside the circle')"""
-    from swconn import G, E, open_readonly, close, close_drawings
+    from swconn import open_readonly, close, close_drawings
     close_drawings(sw)
     d = open_readonly(sw, drawing)
+    try:
+        return view_edges_open(d)
+    finally:
+        close(sw, d)
+
+
+def view_edges_open(d):
+    from swconn import G, E
     out = {}
     v = G(d, "GetFirstView")
     while v is not None:
@@ -285,25 +293,31 @@ def view_edges(sw, drawing):
                 lst.append(d_)
             out[G(v, "Name")] = lst
         v = G(v, "GetNextView")
-    close(sw, d)
     return out
 
 
-def run(pdf, drawing=None, out=None, ref=None):
-    from swconn import get_sw
+def run(pdf, drawing=None, out=None, ref=None, with_inventory=False):
+    """with_inventory=True also returns the drawing's full inventory (revise.py keeps it as 'before')"""
+    from swconn import get_sw, open_readonly, close, close_drawings, live
     import inventory
     regions, c = read_marks(pdf, ref=ref)
     drawing = drawing or c.get("drawing")
     if c.get("ref_pdf") and not (drawing and os.path.exists(drawing)):
         drawing = os.path.splitext(c["ref_pdf"])[0] + ".SLDDRW"
     sw, pid = get_sw()
-    inv = inventory.read(sw, drawing)
-    ev = view_edges(sw, drawing)
+    close_drawings(sw)
+    d = open_readonly(sw, drawing)                   # one open for the annotations and the model edges
+    try:
+        with live(sw):                               # annotation boxes as SolidWorks displays them
+            inv = inventory.read_open(d, True, sw)
+        ev = view_edges_open(d)
+    finally:
+        close(sw, d)
     locate(regions, inv, ev)
     res = {"pdf": os.path.abspath(pdf), "drawing": drawing, "ref_pdf": c.get("ref_pdf"), "regions": regions}
     out = out or os.path.splitext(pdf)[0] + "_markup.json"
     json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    return res, out
+    return (res, out, inv) if with_inventory else (res, out)
 
 
 if __name__ == "__main__":

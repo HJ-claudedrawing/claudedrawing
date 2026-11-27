@@ -7,6 +7,7 @@ Used by coverage.py (what is dimensioned), revise.py (before/after comparison) a
 Each item: view, type (dim|note|datum|other), text parts, value, sheet box (mm), attached entities
 as model geometry, and for dims the model axis that a horizontal / vertical dim measures.
 """
+import contextlib
 import json
 import math
 import os
@@ -103,8 +104,20 @@ def _bbox_from_display(an):
     return box(np.array(tp)), box(np.array(tp + lp))
 
 
-def read_open(d):
-    out = {"views": [], "items": []}
+def _note_box(it, spec):
+    ext = np.array(G(spec, "GetExtent")) * 1000
+    it["box"] = np.round([ext[0], ext[1], ext[3], ext[4]], 2).tolist()
+    fb = it.get("full_box") or it["box"]
+    it["full_box"] = [min(fb[0], it["box"][0]), min(fb[1], it["box"][1]), max(fb[2], it["box"][2]), max(fb[3], it["box"][3])]
+
+
+def read_open(d, boxes=True, sw=None):
+    """boxes=True: every annotation's text box and full box from its display data (~40 ms each, run inside
+    live()); markup.py and the revision comparison need them. boxes=False (finalize): no display data, so it
+    runs at full speed; notes still get their GetExtent box, read live through `sw` afterwards (the
+    notes-on-sheet check uses it). Every other field is the same either way (measured: 94 items)."""
+    out = {"views": [], "items": [], "boxes": "all" if boxes else "notes"}
+    notes = []
     v = G(d, "GetFirstView")
     while v is not None:
         name = G(v, "Name")
@@ -121,7 +134,7 @@ def read_open(d):
         for an in (G(v, "GetAnnotations") or []):
             try:
                 ty = ANN.get(G(an, "GetType"), "type%s" % G(an, "GetType"))
-                tbox, fbox = _bbox_from_display(an)
+                tbox, fbox = _bbox_from_display(an) if boxes else (None, None)
                 it = {"view": name, "type": ty, "name": G(an, "GetName"), "box": tbox, "full_box": fbox}
                 try:
                     it["pos"] = np.round(np.array(G(an, "GetPosition")[:2]) * 1000, 3).tolist()
@@ -131,21 +144,20 @@ def read_open(d):
                 if ty == "dim":
                     dm = G(spec, "GetDimension2", 0)
                     sv = G(dm, "SystemValue")
-                    ang = G(dm, "GetType") == 1 if False else (G(spec, "Type2") in (3, 13) if False else None)
                     it["dim_type"] = G(spec, "Type2")
                     angular = it["dim_type"] in (3, 13)     # swDimensionType_e: 3 angular, 13 angular-running? (radians)
                     it["value"] = round(math.degrees(sv), 4) if angular else round(sv * 1000, 4)
                     it["text"] = {k: G(spec, "GetText", k) for k in (1, 2, 3, 4)}
-                    it["display"] = (G(dm, "GetSystemValue3", 1, "") if False else None)
+                    it["display"] = None
                 elif ty == "note":
                     it["text"] = G(spec, "GetText")
-                    try:
-                        ext = np.array(G(spec, "GetExtent")) * 1000
-                        it["box"] = np.round([ext[0], ext[1], ext[3], ext[4]], 2).tolist()
-                        fb = it.get("full_box") or it["box"]
-                        it["full_box"] = [min(fb[0], it["box"][0]), min(fb[1], it["box"][1]), max(fb[2], it["box"][2]), max(fb[3], it["box"][3])]
-                    except Exception:
-                        pass
+                    if boxes:
+                        try:
+                            _note_box(it, spec)
+                        except Exception:
+                            pass
+                    else:
+                        notes.append((it, spec))
                     it["linked"] = G(spec, "PropertyLinkedText") if is_sheet else None
                 elif ty == "datum":
                     it["text"] = G(spec, "GetLabel")
@@ -156,15 +168,23 @@ def read_open(d):
             except Exception as ex:
                 out["items"].append({"view": name, "type": "error", "err": str(ex)[:120]})
         v = G(v, "GetNextView")
+    if notes:
+        with (live(sw) if sw is not None else contextlib.nullcontext()):   # GetExtent is stale while CommandInProgress
+            for it, spec in notes:
+                try:
+                    _note_box(it, spec)
+                except Exception:
+                    pass
     return out
 
 
-def read(sw, drawing):
-    with live(sw):                                  # annotation boxes as SolidWorks displays them
+def read(sw, drawing, boxes=True):
+    """open the drawing read-only, read it, close it (see read_open for `boxes`)"""
+    with (live(sw) if boxes else contextlib.nullcontext()):    # display-data boxes as SolidWorks displays them
         close_drawings(sw)
         d = open_readonly(sw, drawing)
         try:
-            return read_open(d)
+            return read_open(d, boxes, sw)
         finally:
             close(sw, d)
 

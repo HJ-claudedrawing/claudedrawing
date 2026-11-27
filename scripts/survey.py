@@ -235,7 +235,6 @@ def hole_stacks(faces, cyls):
                 if rad.min() < 0.05:
                     continue                                  # drill point
                 csk.append({"side": side, "dia": round(2 * rad.max(), 3), "angle": round(2 * cf["half_angle"], 2)})
-            center = p + ax * 0  # on the axis line; pick the point at the entry plane later
             stacks.append({"ax": ax, "line": p, "lo": lo, "hi": hi, "length": round(hi - lo, 4), "profile": prof,
                            "closed": {"lo": end_lo, "hi": end_hi}, "csk": csk})
     return stacks
