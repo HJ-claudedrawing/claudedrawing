@@ -19,7 +19,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from swconn import G, E, EDV, bref, get_sw, quiet_dims, open_readonly, activate
+from swconn import G, E, EDV, bref, get_sw, quiet_dims, open_readonly, activate, sha256
 import geom
 import job as jobmod
 
@@ -407,6 +407,8 @@ def _surface(f):
 
 
 def _neighbours(faces, idx):
+    if all("_nb" in faces[i] for i in idx):                # filled by run() from the body's edges: no COM calls
+        return {i: set(faces[i]["_nb"]) - {i} for i in idx}
     keymap = {fd["key"]: fd["i"] for fd in faces}
     out = {}
     for i in idx:
@@ -733,6 +735,16 @@ def run(job, png=False):
     meta["n_bodies"] = len(G(md, "GetBodies2", 0, True) or [])
 
     faces = geom.read_faces(body)
+    # cnc_check runs in every finalize pass and needs faces + edges: save them once, keyed by the part's sha256
+    edges = geom.read_edges(body, faces)
+    sha = sha256(job["part"])
+    geom.save_geometry(jobmod.geometry_cache(sha), sha, faces, edges)
+    for f in faces:                                        # face adjacency from the same edges (used by _neighbours)
+        f["_nb"] = set()
+    for e in edges:
+        fs = [j for j in e["faces"] if j is not None]
+        for a in fs:
+            faces[a]["_nb"].update(b for b in fs if b != a)
     cyls = merge_cylinders(faces)
     stacks = hole_stacks(faces, cyls)
     # axes of round features (full cylinders, and arcs of R >= 5 such as a yoke's concentric profile)

@@ -12,6 +12,7 @@ SolidWorks 2025 SP5 한국어판, Python 3.12 + pywin32에서 확인했다. 대�
 | 일부 멤버가 속성인지 메서드인지 환경마다 다름 | `swconn.G(obj, name, *args)` |
 | 선택 인자에 None을 넣으면 형식 불일치 | `swconn.EDV()` (빈 IDispatch VARIANT) |
 | early-bound 인터페이스 필요(IView, IEdge, IFace2, IDimension …) | `swconn.E(obj, "IView")`. 형식 라이브러리 major = SW 버전(2025 = 33) |
+| COM 호출 하나가 프로세스 간 왕복이라 10~25 ms(`GetTwoAdjacentFaces2` 약 26 ms). 파트 형상 읽기가 수천 번 호출이라 느림(면 265·모서리 669개짜리 파트 = finalize마다 70초) | `survey.py`가 면·모서리를 한 번 읽어 `%TEMP%/claudedrawing/_geometry/<파트 sha256>.npz`에 저장하고, `cnc_check.py`는 파트 파일이 같으면 이것을 씀. 의심되면 `cnc_check.py <job> --no-cache` 또는 파일 삭제 |
 
 ## 파트 조사
 

@@ -153,3 +153,4 @@ python scripts/revise.py finish <work>             # 비교 + 인쇄 + 배치 �
 - `references/api-notes.md`: SolidWorks API 함정과 해결법. 예: PDF는 인쇄로 만든다, 원 치수는 중심 기준으로 고정한다, 단면이 뒤집힌다, 데이텀을 치수에 붙인다.
 - 템플릿 분석이 이상하면 `python scripts/template.py info <tpl> --refresh`를 돌린다. 결과는 `~/.claude/claudedrawing/templates.json`에 캐시된다.
 - 내 SolidWorks가 남아 있으면 `python scripts/swconn.py finish`. 사용자 PID는 절대 건드리지 않는다.
+- CNC 검사는 조사 때 저장한 파트 형상(`%TEMP%/claudedrawing/_geometry/<sha256>.npz`)을 쓴다. 파트 파일이 한 바이트라도 바뀌면 자동으로 다시 읽는다. 결과가 이상하면 `python scripts/cnc_check.py <work> --no-cache`로 새로 읽어 비교한다.

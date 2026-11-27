@@ -7,8 +7,13 @@ face dict keys:
   cone:  apex/axis params, half_angle
   torus: r_major, r_minor, ax, org, concave
   tv (tess vertices, n x 3), tn (tess normals)
+
+save_geometry / load_geometry keep what read_faces + read_edges returned in a file keyed by the part's
+sha256, so a check that runs on every build pass (cnc_check) does not read the part over COM again.
 """
+import json
 import math
+import os
 
 import numpy as np
 
@@ -183,6 +188,78 @@ def read_edges(body, faces):
             d["kind"] = "curve"
         out.append(d)
     return out
+
+
+# ----------------------------------------------------------------------------- geometry cache
+# Every COM call is a round trip to SolidWorks (about 10-25 ms). Reading a part's faces and edges is
+# thousands of calls: a part with 265 faces / 669 edges took 70 s in each finalize pass. The part never
+# changes during a job (its sha256 is checked), so survey.py saves what it read and cnc_check.py loads it.
+GEOMETRY_CACHE_VERSION = 1
+
+
+def _plain(o):
+    if isinstance(o, np.generic):
+        return o.item()
+    raise TypeError("not JSON serialisable: %r" % type(o))
+
+
+def save_geometry(path, sha, faces, edges):
+    """Write faces + edges (without the live COM objects) for the part with this sha256."""
+    big = {}
+
+    def enc(rows, tag):
+        out = []
+        for n, d in enumerate(rows):
+            r = {}
+            for k, v in d.items():
+                if k.startswith("_"):
+                    continue                                 # _F / _E: COM objects, only valid in this session
+                if isinstance(v, np.ndarray) and v.size > 16:
+                    name = "%s%d_%s" % (tag, n, k)
+                    big[name] = v
+                    r[k] = {"@npz": name}
+                elif isinstance(v, np.ndarray):
+                    r[k] = {"@a": v.tolist(), "dt": v.dtype.str, "sh": list(v.shape)}
+                else:
+                    r[k] = v
+            out.append(r)
+        return out
+
+    meta = json.dumps({"version": GEOMETRY_CACHE_VERSION, "sha256": sha, "faces": enc(faces, "f"), "edges": enc(edges, "e")},
+                      default=_plain)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path[:-4] + ".tmp.npz"
+    np.savez_compressed(tmp, meta=np.frombuffer(meta.encode("utf-8"), np.uint8), **big)
+    os.replace(tmp, path)
+
+
+def load_geometry(path, sha):
+    """(faces, edges) saved for exactly this sha256, or None. The records have no _F / _E (COM objects)."""
+    if not os.path.exists(path):
+        return None
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            meta = json.loads(z["meta"].tobytes().decode("utf-8"))
+            if meta.get("version") != GEOMETRY_CACHE_VERSION or meta.get("sha256") != sha:
+                return None
+
+            def dec(rows):
+                out = []
+                for r in rows:
+                    d = {}
+                    for k, v in r.items():
+                        if isinstance(v, dict) and "@npz" in v:
+                            d[k] = z[v["@npz"]]
+                        elif isinstance(v, dict) and "@a" in v:
+                            d[k] = np.array(v["@a"], dtype=v["dt"]).reshape(v["sh"])
+                        else:
+                            d[k] = v
+                    out.append(d)
+                return out
+            return dec(meta["faces"]), dec(meta["edges"])
+    except Exception as ex:
+        print("geometry cache %s unreadable (%s); reading the part again" % (path, ex))
+        return None
 
 
 def edge_convexity(edge, faces):

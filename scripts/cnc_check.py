@@ -1,6 +1,9 @@
 """CNC manufacturability check for internal corners, with red circles on the drawing PDF.
 
-    python cnc_check.py <job dir> [--no-pdf]
+    python cnc_check.py <job dir> [--no-pdf] [--no-cache]
+
+The part's faces and edges come from the file survey.py saved (%TEMP%/claudedrawing/_geometry/<sha256>.npz)
+while the part file is unchanged; --no-cache reads them from SolidWorks again.
 
 Flags (limits from preferences: min_tool_radius_mm, max_depth_per_tool_dia):
   * sharp internal corner: a concave edge between two planar faces that no end mill can reach as a
@@ -25,7 +28,7 @@ sys.path.insert(0, HERE)
 import numpy as np
 import geom
 import job as jobmod
-from swconn import get_sw, open_readonly
+from swconn import get_sw, open_readonly, sha256
 
 AXES = [np.array(v, float) for v in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))]
 
@@ -163,14 +166,29 @@ def place(issues, inv):
     return out
 
 
-def run(job, pdf=True):
-    prefs = jobmod.load_prefs()
-    S = json.load(open(os.path.join(job["work"], "survey.json"), encoding="utf-8"))
+def part_geometry(job, use_cache=True):
+    """faces + edges of the part. Taken from the file survey.py saved when the part file is byte for byte
+    the same (sha256); otherwise read over COM (about 70 s for 265 faces / 669 edges) and saved."""
+    sha = sha256(job["part"])
+    path = jobmod.geometry_cache(sha)
+    got = geom.load_geometry(path, sha) if use_cache else None
+    if got:
+        print("[cnc] part geometry from the survey cache (part sha256 %s..., not read from SolidWorks again)" % sha[:16])
+        return got
     sw, pid = get_sw()
     md = open_readonly(sw, job["part"])
     body = geom.body_of(md)
     faces = geom.read_faces(body)
     edges = geom.read_edges(body, faces)
+    geom.save_geometry(path, sha, faces, edges)
+    print("[cnc] part geometry read from SolidWorks (%d faces, %d edges) and cached" % (len(faces), len(edges)))
+    return faces, edges
+
+
+def run(job, pdf=True, use_cache=True):
+    prefs = jobmod.load_prefs()
+    S = json.load(open(os.path.join(job["work"], "survey.json"), encoding="utf-8"))
+    faces, edges = part_geometry(job, use_cache)
     issues = analyse(faces, edges, S, prefs)
     res = {"issues": issues, "marks": []}
     if pdf and os.path.exists(job["drawing"]):
@@ -179,6 +197,7 @@ def run(job, pdf=True):
             inv = json.load(open(ip, encoding="utf-8"))
         else:
             import inventory
+            sw, pid = get_sw()
             inv = inventory.read(sw, job["drawing"])
             json.dump(inv, open(ip, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         res["marks"] = place(issues, inv)
@@ -191,7 +210,7 @@ def run(job, pdf=True):
 
 if __name__ == "__main__":
     jb = jobmod.load_job(sys.argv[1])
-    R = run(jb, pdf="--no-pdf" not in sys.argv)
+    R = run(jb, pdf="--no-pdf" not in sys.argv, use_cache="--no-cache" not in sys.argv)
     print("CNC issues: %d" % len(R["issues"]))
     for i in R["issues"]:
         print("  %-13s at %s  %s" % (i["kind"], i["p"], i["text"]))

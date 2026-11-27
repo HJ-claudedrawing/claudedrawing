@@ -21,6 +21,11 @@ DEFAULT_PREFS = os.path.join(SKILL, "preferences.default.md")
 WORK_ROOT = os.path.join(tempfile.gettempdir(), "claudedrawing")
 
 
+def geometry_cache(sha):
+    """where survey.py leaves the part's faces + edges for cnc_check.py (one file per part content)"""
+    return os.path.join(WORK_ROOT, "_geometry", sha + ".npz")
+
+
 # ----------------------------------------------------------------------------- preferences
 def _value(s):
     s = s.strip()

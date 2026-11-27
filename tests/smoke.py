@@ -6,7 +6,8 @@
 cache), like a first install. Outputs go to %TEMP%/claudedrawing/smoke_out; the user's preferences,
 parts and SolidWorks session are not touched.
 Checks: demo parts match their spec volume; bracket and flange drawings build with 0 MISMATCH,
-0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners;
+0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners, using the
+geometry the survey cached, with the same result as a fresh read;
 the bracket's fillet feature is found at both places, and removing its callout makes coverage
 report both places missing; the demo parts have no thin faces (no false MDL marks); a simulated PDF
 markup changes only the marked callout in v2; a pen ring flattened by a browser save (no annotation,
@@ -58,7 +59,9 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     work = [l.split("->", 1)[1].strip() for l in out.splitlines() if l.startswith("job")][0]
     work = os.path.dirname(work)
     run(os.path.join(ROOT, "examples", build), work)
-    run(os.path.join(S, "finalize.py"), work, "--keep-sw", ok_codes=(0, 1))
+    fo = run(os.path.join(S, "finalize.py"), work, "--keep-sw", ok_codes=(0, 1))
+    check("%s: CNC check uses the survey's geometry (no re-read)" % part, "geometry from the survey cache" in fo,
+          next((l for l in fo.splitlines() if "[cnc]" in l), "no [cnc] line"))
     rep = json.load(open(os.path.join(work, "report.json"), encoding="utf-8"))
     sv = json.load(open(os.path.join(work, "survey.json"), encoding="utf-8"))
     check("%s: no thin faces (no false MDL marks)" % part, sv.get("thin_faces") == [], str(sv.get("thin_faces"))[:200])
@@ -69,6 +72,14 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     if part == "demo_bracket":
         kinds = [i["kind"] for i in rep["cnc"]["issues"]]
         check("bracket CNC finds 4 sharp + 4 small R", kinds.count("sharp_corner") == 4 and kinds.count("small_radius") == 4, str(kinds))
+        # the cached geometry must give exactly what a fresh read from SolidWorks gives
+        cj = os.path.join(work, "cnc.json")
+        keep = open(cj, encoding="utf-8").read()
+        run(os.path.join(S, "cnc_check.py"), work, "--no-pdf", "--no-cache")
+        fresh = json.load(open(cj, encoding="utf-8"))["issues"]
+        open(cj, "w", encoding="utf-8").write(keep)
+        sig = lambda L: sorted((i["kind"], i["text"], tuple(round(x, 2) for x in i["p"])) for i in L)
+        check("bracket CNC: cached geometry = fresh read", sig(fresh) == sig(rep["cnc"]["issues"]), "%d vs %d issues" % (len(fresh), len(rep["cnc"]["issues"])))
         places = [p for f in rep["coverage"].get("fillets", []) for p in f["places"]]
         check("bracket fillet feature: 2 places, all called out", len(places) == 2 and all(p["status"] != "missing" for p in places),
               str([(p["id"], p["status"]) for p in places]))
