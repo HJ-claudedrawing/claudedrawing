@@ -21,7 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
-from swconn import G, get_sw, save_as, close
+from swconn import G, get_sw, save_as, close, live
 import job as jobmod
 import pdfout
 
@@ -117,6 +117,11 @@ def _clusters(boxes, gap=1.0):
 
 def analyse(sw, path):
     """open the template, read fields, print it blank and read frame / blocked areas from the PDF"""
+    with live(sw):                                  # note extents as SolidWorks displays them
+        return _analyse(sw, path)
+
+
+def _analyse(sw, path):
     import pymupdf
     d = G(sw, "NewDocument", path, 0, 0, 0)
     if d is None:

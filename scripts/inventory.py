@@ -15,7 +15,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
-from swconn import G, E, get_sw, open_readonly, close, close_drawings
+from swconn import G, E, get_sw, open_readonly, close, close_drawings, live
 
 ANN = {1: "cthread", 2: "datum", 3: "datum_target", 4: "dim", 5: "gtol", 6: "note", 7: "sfinish", 8: "weld", 9: "custom",
        10: "dowel", 11: "leader", 12: "block", 13: "centermark", 14: "table", 15: "centerline", 16: "datum_origin"}
@@ -160,12 +160,13 @@ def read_open(d):
 
 
 def read(sw, drawing):
-    close_drawings(sw)
-    d = open_readonly(sw, drawing)
-    try:
-        return read_open(d)
-    finally:
-        close(sw, d)
+    with live(sw):                                  # annotation boxes as SolidWorks displays them
+        close_drawings(sw)
+        d = open_readonly(sw, drawing)
+        try:
+            return read_open(d)
+        finally:
+            close(sw, d)
 
 
 if __name__ == "__main__":

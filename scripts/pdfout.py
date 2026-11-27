@@ -22,7 +22,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import numpy as np
-from swconn import G, E, ivec, get_sw, open_readonly, activate, close, close_drawings
+from swconn import G, E, ivec, get_sw, open_readonly, activate, close, close_drawings, live
 
 PT = 72 / 25.4
 META_KEY = "claudedrawing:"
@@ -126,6 +126,11 @@ def read_meta(pdf):
 
 def print_pdf(sw, drawing, pdf, printer="Microsoft Print to PDF", extra_meta=None):
     """Print sheet 1 of a saved drawing to PDF. Returns the calibration dict."""
+    with live(sw):                               # a few calls; printing and note extents as SW does them
+        return _print_pdf(sw, drawing, pdf, printer, extra_meta)
+
+
+def _print_pdf(sw, drawing, pdf, printer, extra_meta):
     import pymupdf
     close_drawings(sw)
     sw.UserControlBackground = True

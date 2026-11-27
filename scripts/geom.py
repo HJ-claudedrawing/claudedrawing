@@ -191,9 +191,10 @@ def read_edges(body, faces):
 
 
 # ----------------------------------------------------------------------------- geometry cache
-# Every COM call is a round trip to SolidWorks (about 10-25 ms). Reading a part's faces and edges is
-# thousands of calls: a part with 265 faces / 669 edges took 70 s in each finalize pass. The part never
-# changes during a job (its sha256 is checked), so survey.py saves what it read and cnc_check.py loads it.
+# Every COM call is a round trip to SolidWorks. Reading a part's faces and edges is thousands of calls
+# (a part with 265 faces / 669 edges: 70 s per finalize pass before swconn's fast-call settings, a few
+# seconds with them). The part never changes during a job (its sha256 is checked), so survey.py saves
+# what it read and cnc_check.py loads it.
 GEOMETRY_CACHE_VERSION = 1
 
 

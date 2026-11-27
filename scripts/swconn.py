@@ -9,9 +9,23 @@ Rules this module enforces:
     JSON state file so several scripts can reuse the same instance.
   * finish() restores toggle 10, closes my documents and quits only my PID.
 
+Speed (every COM call is a round trip to another process):
+  * get_sw() sets ISldWorks.CommandInProgress = True on MY instance, so SolidWorks treats the script
+    as one long command instead of handling every call as a separate one. Measured: 2.7 ms -> 0.1 ms
+    per call. It is a counter in SolidWorks (True twice needs False twice), so command_in_progress()
+    never sets it twice and every process clears it when it exits. While it is on, SolidWorks does
+    not refresh annotation extents, so code that places a note and then measures it, reads
+    annotation boxes or prints runs inside `with live(sw):`.
+  * pywin32 asks SolidWorks for the type of every object a method returns (GetTypeInfo +
+    GetTypeAttr, two more round trips). Results are wrapped lazily instead (_Lazy): E(obj, 'IFace2')
+    needs only the pointer, and an object that is used directly is wrapped as before on first use.
+  * CLAUDEDRAWING_SLOW_COM=1 turns both off (to rule them out when something looks wrong).
+
 Parts of the launch / ROT / journal-dialog code are adapted from solidworks-automation-skill
 (MIT, https://github.com/wzyn20051216/solidworks-automation-skill).
 """
+import atexit
+import contextlib
 import csv
 import hashlib
 import io
@@ -33,6 +47,7 @@ TYPELIB = "{83A33D31-27C5-11CE-BFD4-00400513BB57}"
 TOGGLE_INPUT_DIM_VAL = 10          # swInputDimValOnCreate: opens a modal "Modify" box on every new dim
 
 _mod = None
+FAST = os.environ.get("CLAUDEDRAWING_SLOW_COM", "") not in ("1", "true", "yes")
 
 
 # ----------------------------------------------------------------------------- COM helpers
@@ -41,6 +56,8 @@ def G(obj, name, *args):
     m = getattr(obj, name)
     if args:
         return m(*args)
+    if isinstance(m, _Lazy):                      # an object-valued property, not a method
+        return m
     try:
         return m() if callable(m) else m
     except Exception as ex:                       # pseudo-callable property
@@ -82,12 +99,151 @@ def mod(sw=None):
             except Exception:
                 pass
         _mod = wc.gencache.EnsureModule(TYPELIB, 0, major, 0)
+        if FAST:
+            _mod.Dispatch = _lazy_dispatch                 # generated methods returning one object
+            wc._get_good_single_object_ = _lazy_single     # objects inside VARIANT / array results
     return _mod
 
 
 def E(obj, iface):
     """Cast a late-bound object to an early-bound interface, e.g. E(view, 'IView')."""
     return getattr(mod(), iface)(ob(obj))
+
+
+# ----------------------------------------------------------------------------- fewer round trips
+_PyIDispatchType = pythoncom.TypeIIDs[pythoncom.IID_IDispatch]
+_orig_dispatch = wc.Dispatch
+_orig_single = wc._get_good_single_object_
+
+
+class _Lazy:
+    """A COM object returned by an early-bound method, wrapped by pywin32 only when it is used.
+
+    pywin32 would wrap it at once and ask SolidWorks for its type on the way (two round trips per
+    object). Here the raw pointer is kept: E(x, 'IEdge'), passing x as an argument and x == y need
+    nothing more. Reading an attribute wraps it exactly as pywin32 would have, once."""
+    __slots__ = ("_oleobj_", "_lazy_name", "_lazy_obj")
+
+    def __init__(self, o, name):
+        object.__setattr__(self, "_oleobj_", o)
+        object.__setattr__(self, "_lazy_name", name)
+        object.__setattr__(self, "_lazy_obj", None)
+
+    def _lazy_real(self):
+        r = self._lazy_obj
+        if r is None:
+            r = _orig_dispatch(self._oleobj_, self._lazy_name, None)
+            object.__setattr__(self, "_lazy_obj", r)
+        return r
+
+    def __getattr__(self, a):
+        return getattr(self._lazy_real(), a)
+
+    def __setattr__(self, a, v):
+        setattr(self._lazy_real(), a, v)
+
+    def __call__(self, *a, **k):
+        return self._lazy_real()(*a, **k)
+
+    def __iter__(self):
+        return iter(self._lazy_real())
+
+    def __len__(self):
+        return len(self._lazy_real())
+
+    def __getitem__(self, i):
+        return self._lazy_real()[i]
+
+    def __bool__(self):
+        return True
+
+    def __eq__(self, other):
+        return self._oleobj_ == getattr(other, "_oleobj_", other)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __hash__(self):
+        return hash(self._lazy_real())
+
+    def __repr__(self):
+        return repr(self._lazy_real())
+
+    def __str__(self):
+        return str(self._lazy_real())
+
+
+def _lazy_dispatch(dispatch, userName=None, resultCLSID=None, *a, **k):
+    if resultCLSID is None and not a and not k and isinstance(dispatch, _PyIDispatchType):
+        return _Lazy(dispatch, userName)
+    return _orig_dispatch(dispatch, userName, resultCLSID, *a, **k)
+
+
+def _lazy_single(obj, obUserName=None, resultCLSID=None):
+    if resultCLSID is None and isinstance(obj, _PyIDispatchType):
+        return _Lazy(obj, obUserName)
+    return _orig_single(obj, obUserName, resultCLSID)
+
+
+_live_depth = 0
+
+
+def command_in_progress(sw, on):
+    """Tell MY SolidWorks that one long command is running (fast API calls) or that it has ended.
+
+    SolidWorks counts it: True twice needs False twice (measured). So True is set only when it is
+    off, and False is repeated until it reads False. Every process turns it off when it exits, so a
+    script never starts with a count left over by an earlier one (that left note extents stale even
+    inside live())."""
+    if on and not FAST:
+        on = False                                  # slow mode: also clear a flag an earlier run left on
+    elif on and _live_depth:
+        return
+    try:
+        if on:
+            if not sw.CommandInProgress:
+                sw.CommandInProgress = True
+            if not _exit_hook:
+                _exit_hook.append(atexit.register(_reset_at_exit, sw))
+        else:
+            _clear(sw)
+    except Exception as ex:
+        print("[claudedrawing] could not set CommandInProgress=%s: %s" % (on, ex))
+
+
+_exit_hook = []
+
+
+def _clear(sw):
+    for _ in range(100):
+        if not sw.CommandInProgress:
+            break
+        sw.CommandInProgress = False
+
+
+def _reset_at_exit(sw):
+    try:
+        _clear(sw)
+    except Exception:                               # finish() may already have closed SolidWorks
+        pass
+
+
+@contextlib.contextmanager
+def live(sw):
+    """CommandInProgress off inside: SolidWorks refreshes what it displays after every call.
+    Needed wherever a script measures an annotation it has just placed (GetExtent after SetPosition2
+    comes back stale otherwise: a notes block landed off the sheet), reads annotation boxes
+    (inventory) or prints. Nests."""
+    global _live_depth
+    if _live_depth == 0:
+        command_in_progress(sw, False)
+    _live_depth += 1
+    try:
+        yield
+    finally:
+        _live_depth -= 1
+        if _live_depth == 0:
+            command_in_progress(sw, True)
 
 
 # ----------------------------------------------------------------------------- processes
@@ -233,6 +389,7 @@ def get_sw(launch_timeout=300):
         sw = attach_by_pid(st["pid"], 5)
         if sw is not None and int(G(sw, "GetProcessID")) == st["pid"]:
             mod(sw)
+            command_in_progress(sw, True)
             return sw, st["pid"]
     foreign = list(running)
     exe = find_exe()
@@ -258,6 +415,7 @@ def get_sw(launch_timeout=300):
     mod(sw)
     orig10 = bool(G(sw, "GetUserPreferenceToggle", TOGGLE_INPUT_DIM_VAL))
     _save_state({"pid": pid, "foreign": foreign, "toggle10": orig10, "started": time.time()})
+    command_in_progress(sw, True)
     return sw, pid
 
 
@@ -274,6 +432,7 @@ def finish():
         return
     sw = attach_by_pid(st["pid"], 5)
     if sw is not None and int(G(sw, "GetProcessID")) == st["pid"] and st["pid"] not in st.get("foreign", []):
+        command_in_progress(sw, False)
         G(sw, "SetUserPreferenceToggle", TOGGLE_INPUT_DIM_VAL, bool(st.get("toggle10", True)))
         print("[claudedrawing] toggle 10 restored ->", G(sw, "GetUserPreferenceToggle", TOGGLE_INPUT_DIM_VAL))
         G(sw, "CloseAllDocuments", True)

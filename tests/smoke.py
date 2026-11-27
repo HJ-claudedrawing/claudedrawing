@@ -15,6 +15,7 @@ no metadata, our CNC circles baked in) is still found as the one mark.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -69,6 +70,17 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     check(part + " 0 MISMATCH", rep["mismatch"] == 0 and rep["lookup_failures"] == 0, "%s/%s" % (rep["mismatch"], rep["lookup_failures"]))
     check(part + " 0 layout issues", not rep["layout_issues"], str([i["texts"] for i in rep["layout_issues"]])[:200])
     check(part + " coverage complete", rep["coverage"]["missing_total"] == 0, str(rep["coverage"]["positions"])[:200])
+    # notes are placed by measuring them (GetExtent); a stale extent once put the notes block off the sheet
+    sw_, sh_ = rep["calibration"]["sheet"]
+    inv_ = json.load(open(os.path.join(work, "inventory.json"), encoding="utf-8"))
+    off = [(i_["name"], i_["box"]) for i_ in inv_["items"] if i_.get("box") and i_["type"] == "note"
+           and not (0 <= i_["box"][0] and i_["box"][2] <= sw_ and 0 <= i_["box"][1] and i_["box"][3] <= sh_)]
+    check(part + " every note on the sheet", not off, str(off)[:200])
+    nb = [i_["box"] for i_ in inv_["items"] if i_["type"] == "note" and str(i_.get("text") or "").startswith("주석")]
+    ml = re.findall(r"NOTES block (\d+) x (\d+) mm", open(os.path.join(work, "build.log"), encoding="utf-8").read())
+    check(part + " notes block measured after its text height was set",
+          bool(nb) and bool(ml) and abs(float(ml[-1][0]) - (nb[0][2] - nb[0][0])) < 2 and abs(float(ml[-1][1]) - (nb[0][3] - nb[0][1])) < 2,
+          "build measured %s, drawing has %s" % (ml[-1:] , nb[:1]))
     if part == "demo_bracket":
         kinds = [i["kind"] for i in rep["cnc"]["issues"]]
         check("bracket CNC finds 4 sharp + 4 small R", kinds.count("sharp_corner") == 4 and kinds.count("small_radius") == 4, str(kinds))

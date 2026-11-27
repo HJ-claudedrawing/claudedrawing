@@ -154,3 +154,4 @@ python scripts/revise.py finish <work>             # 비교 + 인쇄 + 배치 �
 - 템플릿 분석이 이상하면 `python scripts/template.py info <tpl> --refresh`를 돌린다. 결과는 `~/.claude/claudedrawing/templates.json`에 캐시된다.
 - 내 SolidWorks가 남아 있으면 `python scripts/swconn.py finish`. 사용자 PID는 절대 건드리지 않는다.
 - CNC 검사는 조사 때 저장한 파트 형상(`%TEMP%/claudedrawing/_geometry/<sha256>.npz`)을 쓴다. 파트 파일이 한 바이트라도 바뀌면 자동으로 다시 읽는다. 결과가 이상하면 `python scripts/cnc_check.py <work> --no-cache`로 새로 읽어 비교한다.
+- `swconn`은 COM 호출을 빠르게 하는 두 가지를 기본으로 켠다: 내 인스턴스의 `CommandInProgress`와 돌려받은 객체의 지연 포장(`references/api-notes.md`). 도면이 이상하게 나오면 `CLAUDEDRAWING_SLOW_COM=1`을 설정하고 다시 돌려 비교한다. 빌드 스크립트에서 주석을 놓은 뒤 `GetExtent`로 크기를 재서 다시 옮기는 코드를 직접 쓸 때는 `with live(D.sw):` 안에서 한다. 밖에서는 이전 크기가 나온다.

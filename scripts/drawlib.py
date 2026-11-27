@@ -14,6 +14,7 @@ All model coordinates are part mm; all sheet coordinates are sheet mm (x right, 
 Every dimension is checked against `expect` and logged; the log must show 0 MISMATCH.
 Every annotation is recorded (view, kind, value, attached model geometry) for coverage.py.
 """
+import functools
 import json
 import math
 import os
@@ -25,7 +26,7 @@ sys.path.insert(0, HERE)
 import numpy as np
 import pythoncom
 from win32com.client import VARIANT
-from swconn import G, E, EDV, bref, ob, dvec, get_sw, quiet_dims, open_readonly, activate, save_as, close, close_drawings
+from swconn import G, E, EDV, bref, ob, dvec, get_sw, quiet_dims, open_readonly, activate, save_as, close, close_drawings, live
 import geom
 import job as jobmod
 import template as tplmod
@@ -60,6 +61,16 @@ class SK:
 
     def __init__(self, seg, geom=None):
         self.seg, self.geom = seg, geom
+
+
+def _live(fn):
+    """run a Drawing method with SolidWorks refreshing annotations after every call (swconn.live):
+    these methods place a note and then measure it with GetExtent."""
+    @functools.wraps(fn)
+    def w(self, *a, **k):
+        with live(self.sw):
+            return fn(self, *a, **k)
+    return w
 
 
 class Drawing:
@@ -692,6 +703,7 @@ class Drawing:
         except Exception as ex:
             self.log("  textformat", ex)
 
+    @_live
     def note(self, text, left_x, top_y, covers=None):
         """free note (no leader) whose top-left corner is placed at (left_x, top_y) sheet mm"""
         self.sheet()
@@ -715,6 +727,7 @@ class Drawing:
                              "at": [left_x, top_y], "covers": covers or []})
         return n
 
+    @_live
     def notes(self, lines, left_x=None, bottom_y=None):
         """the 주석 block; default: bottom-left of the frame, left of the title block"""
         text = "\n".join(lines)
@@ -852,6 +865,7 @@ class Drawing:
         self.title_values = vals
         return vals
 
+    @_live
     def scale_text(self, scale):
         """Write the scale into the title block. Templates that link a note to the sheet scale need nothing.
         Otherwise: preferences 'scale_note_xy' ("x, y" sheet mm) or, for title blocks with a unit / weight
