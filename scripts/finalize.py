@@ -87,9 +87,11 @@ def summary(rep):
     L.append("CNC / model (MDL) issues: %d (red circles on the PDF: %d)" % (len(rep["cnc"]["issues"]), len(rep["cnc"]["marks"])))
     groups = {}
     for m in rep["cnc"]["marks"]:
-        groups.setdefault(m["group"], m["text"])
-    for g, t in groups.items():
-        L.append("   %s" % t)
+        for t in m["text"].split("\n"):                       # a shared circle carries one line per problem
+            groups.setdefault(t.split(" ", 1)[0], t)
+    num = lambda g: (g.split("-")[0], int(g.split("-")[1]) if g.split("-")[-1].isdigit() else 0)
+    for g in sorted(groups, key=num):
+        L.append("   %s" % groups[g])
     return "\n".join(L)
 
 

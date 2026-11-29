@@ -248,21 +248,35 @@ def add_marks(pdf_in, pdf_out, marks, color=(1, 0, 0)):
     if not c:
         raise RuntimeError("PDF has no claudedrawing calibration: %s" % pdf_in)
     doc = pymupdf.open(pdf_in)
+    rects = []
     for m in marks:
-        page = doc[m.get("page", 0)]
         px, py = to_page(c, m["x"], m["y"])
         r = m.get("r", 6) * c["s"]
-        rect = pymupdf.Rect((px - r) * PT, (py - r) * PT, (px + r) * PT, (py + r) * PT)
+        rects.append(pymupdf.Rect((px - r) * PT, (py - r) * PT, (px + r) * PT, (py + r) * PT))
+    taken = [(m.get("page", 0), q) for m, q in zip(marks, rects)]          # circles, then labels as they are placed
+    for m, rect in zip(marks, rects):
+        page = doc[m.get("page", 0)]
         a = page.add_circle_annot(rect)
         a.set_colors(stroke=color)
         a.set_border(width=2)
         a.set_info(title="claudedrawing", content=m.get("text", ""), subject=m.get("group") or m.get("label") or "CNC")
         a.update()
-        if m.get("label"):                       # short ASCII tag; the explanation lives in the comment
-            lab = pymupdf.Rect(rect.x1 - 2, rect.y0 - 12, rect.x1 + 40, rect.y0 + 1)
-            t = page.add_freetext_annot(lab, m["label"], fontsize=8, text_color=color, fill_color=None, border_width=0)
-            t.set_info(title="claudedrawing", subject=m["label"])   # a FreeText shows its content: keep it the label
-            t.update()
+    for m, rect in zip(marks, rects):
+        if not m.get("label"):                   # short ASCII tag; the explanation lives in the comment
+            continue
+        pg = m.get("page", 0)
+        w = pymupdf.get_text_length(m["label"], fontname="helv", fontsize=8) + 6
+        # top right of the circle unless that covers another circle or tag: then top left, bottom right, bottom left
+        cands = [pymupdf.Rect(rect.x1 - 2, rect.y0 - 12, rect.x1 - 2 + w, rect.y0 + 1),
+                 pymupdf.Rect(rect.x0 + 2 - w, rect.y0 - 12, rect.x0 + 2, rect.y0 + 1),
+                 pymupdf.Rect(rect.x1 - 2, rect.y1 - 1, rect.x1 - 2 + w, rect.y1 + 12),
+                 pymupdf.Rect(rect.x0 + 2 - w, rect.y1 - 1, rect.x0 + 2, rect.y1 + 12)]
+        others = [q for p, q in taken if p == pg and q != rect]
+        lab = next((q for q in cands if not any(q.intersects(o) for o in others)), cands[0])
+        taken.append((pg, lab))
+        t = doc[pg].add_freetext_annot(lab, m["label"], fontsize=8, text_color=color, fill_color=None, border_width=0)
+        t.set_info(title="claudedrawing", subject=m["label"])   # a FreeText shows its content: keep it the label
+        t.update()
     tmp = pdf_out + ".tmp"
     doc.save(tmp, garbage=1, deflate=True)
     doc.close()
