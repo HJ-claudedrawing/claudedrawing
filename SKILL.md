@@ -67,6 +67,7 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
   - 대칭 쌍은 중심선을 긋고 피치 하나로 준다.
   - 병렬 치수 탑은 만들지 않는다(사용자 피드백).
 - 혼합형: 피처 묶음마다 데이텀을 정하고, 보고서에 적는다.
+- **데이텀 기호는 쓰임이 있을 때만 단다.** 기하공차가 참조하거나, 그 면·축에서 위치 치수를 2개 이상 잴 때만 단다. 두께·Ø·대칭 피치뿐이면 기호 없이 잰다(`references/datum-strategy.md` 첫 절).
 
 **빌드 스크립트 작성.** `<work>/build.py`를 새로 쓴다. 예시는 `examples/build_demo_bracket.py`(사각), `examples/build_demo_flange.py`(원통)이고, API는 `references/drawlib-api.md`에 있다.
 - 뷰는 `D.base_view(sheet_x="+x", sheet_y="+z", ...)`처럼 축으로 고른다. 이름(정면/윗면)은 템플릿마다 방향이 달라서 쓰지 않는다.
