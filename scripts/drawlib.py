@@ -959,6 +959,16 @@ class Drawing:
         # every part property is copied (resolved value) so that relinked fields keep showing what the
         # template showed before (e.g. the department); the caller's values win
         vals = {k: v for k, v in part_props.items() if v not in (None, "")}
+        # profile (claudedrawing login): the drafter's own name/department, only where the part left the field empty
+        try:
+            import prefs_io
+            prof = prefs_io.load_profile()
+            names = {f["name"] for f in self.tinfo.get("fields", [])}
+            for field, pk in prefs_io.TITLE_FROM_PROFILE.items():
+                if prof.get(pk) and field in names and not vals.get(field) and field not in values:
+                    vals[field] = prof[pk]
+        except Exception as ex:
+            self.log("  title: profile not used:", ex)
         vals.update({k: v for k, v in values.items() if v is not None})
         if "중량" not in values and any(f["name"] == "중량" for f in self.tinfo.get("fields", [])):
             vals["중량"] = "%.2fkg" % float(G(mp, "Mass"))

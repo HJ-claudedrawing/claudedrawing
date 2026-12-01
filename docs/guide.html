@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>claudedrawing 사용 가이드</title>
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#fff; --ink:#1b2230; --muted:#536071; --faint:#8a93a2; --line:#e2e5ea; --line2:#eef0f3;
+  --accent:#2457d6; --accent-soft:#eaf0ff; --accent-line:#bfd0f8; --ok:#137a3a; --ok-soft:#e6f5ec; --warn:#a35a06; --warn-soft:#fdf1df;
+  --bad:#b42323; --bad-soft:#fce9e9; --code:#f1f3f6; --mono:"Cascadia Mono",Consolas,"D2Coding",ui-monospace,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1116; --panel:#161a21; --ink:#e5e8ee; --muted:#a2abba; --faint:#717b8b; --line:#272d37; --line2:#1d222a;
+  --accent:#7aa2ff; --accent-soft:#1a2645; --accent-line:#2f4580; --ok:#55d08a; --ok-soft:#12301f; --warn:#f0b25a; --warn-soft:#33240c;
+  --bad:#ff8a8a; --bad-soft:#3a1616; --code:#1d222b; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 "Pretendard Variable",Pretendard,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+code,kbd{font-family:var(--mono);font-size:.86em;background:var(--code);padding:.1em .4em;border-radius:5px;overflow-wrap:anywhere}
+pre{position:relative;margin:12px 0 16px;padding:14px 16px;background:var(--code);border:1px solid var(--line);border-radius:10px;overflow-x:auto;font:13px/1.6 var(--mono)}
+pre code{background:none;padding:0;font-size:inherit}
+pre .cp{position:absolute;top:8px;right:8px;font:12px/1 inherit;font-family:inherit;padding:5px 9px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer;opacity:0;transition:opacity .15s}
+pre:hover .cp,pre .cp:focus{opacity:1}
+.layout{display:grid;grid-template-columns:240px minmax(0,1fr);max-width:1180px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:32px 16px 24px 20px;font-size:13.5px}
+nav.toc .brand{display:flex;align-items:center;gap:9px;font-weight:700;margin:0 0 18px 8px;color:var(--ink)}
+nav.toc a{display:block;padding:5px 10px;border-radius:7px;color:var(--muted)}
+nav.toc a:hover{background:var(--line2);color:var(--ink);text-decoration:none}
+nav.toc a.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+main{padding:40px 40px 120px;min-width:0;max-width:880px}
+header.hero{margin:0 0 36px}
+.kicker{font-size:13px;font-weight:600;color:var(--accent);letter-spacing:.02em}
+h1{font-size:32px;line-height:1.25;margin:6px 0 12px;letter-spacing:-.02em}
+.lead{font-size:16.5px;color:var(--muted);margin:0;max-width:62ch}
+.meta{margin-top:14px;font-size:13px;color:var(--faint)}
+section{margin:0 0 44px}
+h2{font-size:22px;line-height:1.3;margin:0 0 6px;letter-spacing:-.015em;padding-top:8px}
+h2 .n{color:var(--faint);font-weight:500;margin-right:8px;font-variant-numeric:tabular-nums}
+h3{font-size:16.5px;margin:26px 0 6px}
+p{margin:8px 0}
+.sub{color:var(--muted);margin:0 0 16px}
+ul,ol{padding-left:22px;margin:8px 0}li{margin:3px 0}
+table{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:table}
+th{text-align:left;font-size:12.5px;font-weight:600;color:var(--faint);padding:9px 14px;border-bottom:1px solid var(--line);background:var(--line2);white-space:nowrap}
+td{padding:9px 14px;border-top:1px solid var(--line2);vertical-align:top}
+tr:first-child td{border-top:0}
+.tw{overflow-x:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:14px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card b{display:block;margin-bottom:4px}
+.card p{margin:0;color:var(--muted);font-size:14px}
+.steps{counter-reset:s;list-style:none;padding:0;margin:14px 0}
+.steps>li{counter-increment:s;position:relative;padding:0 0 14px 44px;margin:0}
+.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.steps>li::after{content:"";position:absolute;left:13.5px;top:32px;bottom:2px;width:1px;background:var(--line)}
+.steps>li:last-child::after{display:none}
+.steps>li>b{display:block}
+.note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0;font-size:14px}
+.note.warn{border-color:var(--warn);background:var(--warn-soft)}
+.note b{font-weight:700}
+.say{display:grid;gap:8px;margin:12px 0}
+.say div{background:var(--panel);border:1px solid var(--line);border-radius:12px 12px 12px 4px;padding:10px 14px;font-size:14.5px}
+.say div small{display:block;color:var(--faint);font-size:12.5px;margin-top:2px}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--line2);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+figure{margin:16px 0 20px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+figure svg{display:block;width:100%;height:auto}
+figcaption{font-size:13px;color:var(--faint);margin-top:8px}
+.styles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+.styles figure{margin:0;padding:10px 12px 12px}
+.styles b{display:block;margin-top:6px}
+.styles p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+svg .geo{stroke:var(--ink);fill:none;stroke-width:1.4}
+svg .plate{fill:var(--panel);stroke:var(--ink);stroke-width:1.4}
+svg .hole{fill:var(--panel);stroke:var(--ink);stroke-width:1.2}
+svg .cl{stroke:var(--faint);stroke-width:.8;stroke-dasharray:6 2 1.5 2}
+svg .ext{stroke:var(--accent);stroke-width:.8}
+svg .dl{stroke:var(--accent);stroke-width:1}
+svg .ah{fill:var(--accent)}
+svg .dt{fill:var(--accent);font:600 9.5px var(--mono);text-anchor:middle}
+svg .box{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
+svg .box.acc{stroke:var(--accent);fill:var(--accent-soft)}
+svg .t{fill:var(--ink);font:600 13px "Segoe UI","Malgun Gothic",sans-serif;text-anchor:middle}
+svg .ts{fill:var(--muted);font:11.5px "Segoe UI","Malgun Gothic",sans-serif;text-anchor:middle}
+svg .arr{stroke:var(--muted);stroke-width:1.4;fill:none}
+svg .arr.acc{stroke:var(--accent)}
+svg .ahd{fill:var(--muted)}svg .ahd.acc{fill:var(--accent)}
+svg .red{stroke:#e03131;fill:none;stroke-width:1.6}
+svg .redt{fill:#e03131;font:600 10px var(--mono)}
+.callout{display:inline-block;font-family:var(--mono);font-size:13.5px;line-height:1.5;background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:6px 12px;white-space:pre;margin:4px 8px 4px 0;vertical-align:top}
+footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:var(--faint);font-size:13px}
+@media (max-width:900px){
+  .layout{grid-template-columns:1fr}
+  nav.toc{position:static;height:auto;padding:16px 16px 0;display:flex;flex-wrap:wrap;gap:4px}
+  nav.toc .brand{width:100%;margin:0 0 8px}
+  nav.toc a{padding:4px 10px;background:var(--panel);border:1px solid var(--line)}
+  main{padding:24px 16px 80px}
+  h1{font-size:26px}
+  .styles{grid-template-columns:1fr}
+}
+@media print{nav.toc{display:none}.layout{display:block}main{max-width:none;padding:0}pre .cp{display:none}section{break-inside:avoid-page}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" id="toc">
+  <div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="6" fill="var(--accent)"/><path d="M7 18h12M7 18V8M7 8l2.2-2.2M7 8l-2.2-2.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/><circle cx="15" cy="12" r="2.6" stroke="#fff" stroke-width="1.5" fill="none"/></svg>claudedrawing</div>
+  <a href="#overview">한눈에 보기</a>
+  <a href="#install">설치</a>
+  <a href="#login">처음 설정</a>
+  <a href="#draw">도면 만들기</a>
+  <a href="#rules">도면 규칙</a>
+  <a href="#checks">검사와 빨간 원</a>
+  <a href="#revise">PDF로 고치기</a>
+  <a href="#settings">설정 바꾸기</a>
+  <a href="#team">팀에서 쓰기</a>
+  <a href="#commands">명령 모음</a>
+  <a href="#safety">안전장치</a>
+  <a href="#trouble">문제 해결</a>
+  <a href="#limits">한계</a>
+  <a href="#files">파일 위치</a>
+</nav>
+<main>
+<header class="hero">
+  <div class="kicker">사용 가이드</div>
+  <h1>claudedrawing으로 가공 도면 만들기</h1>
+  <p class="lead">SolidWorks 파트를 주면 Claude가 회사 템플릿에 가공 도면을 그리고, 치수 누락과 가공 불가 모서리를 검사한 뒤 PDF까지 뽑아 줍니다. 고칠 곳은 PDF에 동그라미를 쳐서 돌려주면 그 부분만 고칩니다.</p>
+  <div class="meta">2026-12-01 기준 · Windows + SolidWorks + Claude Code</div>
+</header>
+
+<section id="overview">
+<h2><span class="n">01</span>한눈에 보기</h2>
+<p class="sub">버튼 하나로 도면이 찍혀 나오는 도구는 아닙니다. Claude가 파트를 조사하고, 파트마다 작도 스크립트를 쓰고, 검사기가 0을 낼 때까지 고치는 작업 방식입니다. 이 스킬은 그 과정을 빠르고 일관되게 만드는 도구와 규칙 묶음입니다.</p>
+<figure>
+<svg viewBox="0 0 760 170" role="img" aria-label="작업 흐름: 파트, 조사, 작도, 검사, 결과">
+  <defs>
+    <marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="ahd"/></marker>
+    <marker id="fb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" class="ahd acc"/></marker>
+  </defs>
+  <rect class="box" x="10" y="40" width="120" height="62" rx="10"/><text class="t" x="70" y="67">파트</text><text class="ts" x="70" y="86">.SLDPRT (읽기만)</text>
+  <rect class="box" x="165" y="40" width="130" height="62" rx="10"/><text class="t" x="230" y="67">조사</text><text class="ts" x="230" y="86">구멍·R·필렛·데이텀</text>
+  <rect class="box" x="330" y="40" width="130" height="62" rx="10"/><text class="t" x="395" y="67">작도</text><text class="ts" x="395" y="86">뷰·치수·주기·표제란</text>
+  <rect class="box acc" x="495" y="40" width="130" height="62" rx="10"/><text class="t" x="560" y="67">검사</text><text class="ts" x="560" y="86">불일치·배치·누락·CNC</text>
+  <rect class="box" x="660" y="40" width="90" height="62" rx="10"/><text class="t" x="705" y="67">결과</text><text class="ts" x="705" y="86">도면 + PDF</text>
+  <path class="arr" d="M130 71 H163" marker-end="url(#fa)"/><path class="arr" d="M295 71 H328" marker-end="url(#fa)"/>
+  <path class="arr" d="M460 71 H493" marker-end="url(#fa)"/><path class="arr" d="M625 71 H658" marker-end="url(#fa)"/>
+  <path class="arr acc" d="M560 102 V138 H395 V104" marker-end="url(#fb)"/>
+  <text class="ts" x="478" y="156" style="fill:var(--accent)">0이 아니면 고쳐서 다시 (보통 2–5번)</text>
+</svg>
+<figcaption>Claude가 작도 스크립트를 쓰고, 검사 결과가 모두 0이 될 때까지 고친 다음 결과를 보고합니다.</figcaption>
+</figure>
+<div class="cards">
+  <div class="card"><b>파트는 그대로</b><p>별도 SolidWorks 창에서 읽기 전용으로 열고, 작업 전후 파일 해시를 비교합니다. 열려 있는 내 SolidWorks에는 손대지 않습니다.</p></div>
+  <div class="card"><b>내 회사 양식</b><p>SolidWorks에 등록된 템플릿에서 시트를 고르고, 표제란은 파트 속성과 프로필로 채웁니다.</p></div>
+  <div class="card"><b>빠짐 검사</b><p>모든 구멍, 면 위치, R, 필렛·모따기 한 곳 한 곳이 도면에 정해졌는지 검사합니다.</p></div>
+  <div class="card"><b>가공성 표시</b><p>엔드밀로 못 깎는 내부 모서리, 작은 R, 언더컷에 PDF 빨간 원과 설명을 답니다.</p></div>
+</div>
+<div class="note"><b>빠른 시작</b> — ① 저장소를 받고 패키지를 설치합니다(<a href="#install">설치</a>). ② <code>claudedrawing login</code>을 한 번 실행합니다. ③ Claude Code에 <code>"C:\…\파트.SLDPRT" 가공 도면 그려줘</code>라고 말합니다.</div>
+</section>
+
+<section id="install">
+<h2><span class="n">02</span>설치</h2>
+<p class="sub">한 PC에 한 번만 하면 됩니다.</p>
+<div class="tw"><table>
+<tr><th>준비물</th><th>설명</th></tr>
+<tr><td>Windows 10/11</td><td>SolidWorks API(COM)를 쓰므로 Windows 전용입니다.</td></tr>
+<tr><td>SolidWorks</td><td>라이선스가 있는 설치본. 2025 SP5 한국어판에서 검증했습니다. 영문판은 미검증입니다.</td></tr>
+<tr><td>Python 3.10 이상</td><td>패키지: pywin32, numpy, PyMuPDF (<code>requirements.txt</code>)</td></tr>
+<tr><td>Microsoft Print to PDF</td><td>Windows 기본 PDF 프린터. PDF는 이 프린터로 인쇄해서 만듭니다.</td></tr>
+<tr><td>Claude Code</td><td>도면 작업은 Claude Code 대화에서 합니다.</td></tr>
+<tr><td>git, GitHub CLI(<code>gh</code>)</td><td>저장소를 받고 업데이트할 때 씁니다. 저장소는 비공개라 관리자에게 접근 권한을 받아야 합니다.</td></tr>
+</table></div>
+<pre><code># 1) 스킬 받기: Claude Code가 스킬을 찾는 폴더에 둡니다 (저장소 주소는 관리자에게)
+git clone https://github.com/&lt;owner&gt;/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"
+
+# 2) 패키지 설치
+python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirements.txt"
+
+# 3) 처음 설정 (다음 절)
+python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login</code></pre>
+<p>Claude Code를 다시 시작하면 스킬 목록에 <code>claudedrawing</code>이 나타납니다.</p>
+<div class="note">스킬 폴더를 다른 곳(예: 작업 폴더)에 두고 싶으면 그 폴더로 clone한 뒤 <code>~\.claude\skills\claudedrawing</code>에 정션을 만드세요. PowerShell에서 <code>New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\skills\claudedrawing" -Target "&lt;실제 폴더&gt;"</code>를 실행하면 됩니다. 설정 폴더 <code>~\.claude\claudedrawing</code>도 같은 방법으로 옮길 수 있습니다.</div>
+</section>
+
+<section id="login">
+<h2><span class="n">03</span>처음 설정: <code>login</code></h2>
+<p class="sub">묻는 단계가 있으니 PowerShell 창에서 직접 실행하세요. 서버 계정이 아니라 <b>이 PC의 프로필</b>과 GitHub 확인입니다.</p>
+<ol class="steps">
+  <li><b>프로필</b>이름과 부서를 받습니다. 이 PC에만 저장되고 공유 파일에는 들어가지 않습니다. 도면 표제란의 '제도'·'작성부서' 칸이 비어 있을 때 이 값으로 채웁니다. 파트 속성에 이미 이름이 있으면 그 값을 그대로 둡니다.</li>
+  <li><b>GitHub</b><code>gh</code> 로그인과 저장소 접근을 확인합니다. 로그인이 안 되어 있으면 <code>gh auth login</code>을 바로 실행할지 묻습니다.</li>
+  <li><b>환경 점검</b>SolidWorks, 템플릿, Python 패키지, PDF 프린터, 저장 폴더를 확인합니다(<code>doctor</code>와 같은 내용).</li>
+  <li><b>명령 등록</b><code>bin</code> 폴더를 사용자 PATH에 넣을지 묻습니다. 넣으면 새 터미널부터 어디서나 <code>claudedrawing</code>으로 실행됩니다.</li>
+</ol>
+<pre><code>claudedrawing doctor     # 다시 점검하고 싶을 때
+claudedrawing settings   # 설정 화면</code></pre>
+</section>
+
+<section id="draw">
+<h2><span class="n">04</span>도면 만들기</h2>
+<p class="sub">Claude Code 대화창에 파트 경로와 아는 정보를 적으면 됩니다. 모르는 값은 Claude가 지어내지 않고 비워 둔 뒤 보고에서 묻습니다.</p>
+<div class="say">
+  <div>"C:\CAD\bracket.SLDPRT" 가공 도면 그려줘. 수량 4EA, 흑색 아노다이징.<small>표제란과 주서에 수량·후처리가 들어갑니다</small></div>
+  <div>"C:\CAD\gimbal" 폴더에 파트 5개 있어. 원본 건드리지 말고 각각 도면 만들어 줘. 이번엔 주서 넣지 마.<small>여러 파트를 한 번에, 이번만 주서 없이</small></div>
+  <div>빨간 원 CNC-3은 왜 생긴 거야?<small>판정 근거와 해결 방법(R 키우기, 방전 가공 등)을 설명합니다</small></div>
+</div>
+<h3>진행 순서</h3>
+<ol>
+  <li><b>조사</b>: 별도 SolidWorks 창을 띄워 파트를 읽기 전용으로 엽니다. 구멍 묶음(관통·DP·카운터보어·카운터싱크·탭·P.C.D), 내부 R, 필렛·모따기 피처, 축마다 평면 위치, 얇은 면을 찾고, 모델 렌더를 찍습니다.</li>
+  <li><b>작도</b>: 파트에 맞는 작도 스크립트를 쓰고 실행합니다. 뷰, 단면, 상세도, 치수, 구멍 주기, R·C 주기, 데이텀, 표제란을 넣습니다.</li>
+  <li><b>검사</b>: PDF를 인쇄하고 검사기 네 개를 돌립니다(<a href="#checks">검사</a>). 0이 아니면 고쳐서 다시 돌립니다.</li>
+  <li><b>보고</b>: 파일 경로, 뷰와 데이텀, 치수 수, 검사 결과, 빨간 원 목록, 비워 둔 칸, 모델이 의심스러운 곳을 알려 줍니다. 끝나면 띄웠던 SolidWorks 창만 닫습니다.</li>
+</ol>
+<p>시간은 단순한 파트가 10분 안팎, 뷰와 구멍이 많은 파트가 20–40분입니다. SolidWorks 작업 자체는 한 번에 1분 정도이고, 대부분은 검사와 수정 반복입니다.</p>
+<h3>결과물</h3>
+<pre><code>&lt;저장 폴더&gt;\&lt;파트 이름&gt;\
+  &lt;파트&gt;_claudedrawing_v1.SLDDRW    도면 (버전은 자동으로 올라감, 덮어쓰지 않음)
+  &lt;파트&gt;_claudedrawing_v1.pdf       인쇄본 + 빨간 원 주석
+  _build_v1\                        작도 스크립트, 검사 보고(report.json), 예외 목록(waivers.json)</code></pre>
+<p>저장 폴더는 설정의 <code>output_dir</code>입니다. 기본값은 파트가 있는 폴더입니다.</p>
+</section>
+
+<section id="rules">
+<h2><span class="n">05</span>도면 규칙 (기본값)</h2>
+<p class="sub">아래는 기본 규칙입니다. 전부 <a href="#settings">설정</a>에서 바꿀 수 있습니다.</p>
+<h3>구멍 주기</h3>
+<p>구멍 바로 옆(10–25 mm)에 지시선으로 답니다. 구멍표(A1, B2 태그)는 쓰지 않습니다. 같은 뷰의 같은 구멍은 주기 하나로 묶고, 수량 합계는 조사 결과와 같아야 합니다.</p>
+<div>
+<span class="callout">8x Ø4.5 관통</span><span class="callout">4x Ø4.5 DP 8</span><span class="callout">4x M4 탭 DP 8</span><span class="callout">3x Ø4.5 관통
+⌴ Ø8 ↧ 4.4
+P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
+</div>
+<ul>
+  <li>P.C.D는 지름입니다. 첫 구멍이 중심선 위에 있지 않으면 시작각을 각도 치수로 줍니다.</li>
+  <li>양면 카운터보어는 둘째 줄 끝에 <code>(양면)</code>을 붙입니다.</li>
+</ul>
+<h3>치수 방식</h3>
+<div class="styles" id="styles"></div>
+<p>기본은 <b>혼합</b>입니다. 피처의 위치는 데이텀에서 한 번만 재고, 크기와 피치는 피처 옆에 둡니다. 한쪽에 쌓는 병렬 치수는 최대 3단입니다. 대칭 쌍은 중심선을 긋고 피치 하나로 줍니다.</p>
+<h3>데이텀</h3>
+<ul>
+  <li>원통형 파트는 중심축을, 사각 파트는 방향마다 한쪽 면을 치수의 기준으로 삼습니다. 원판에 벽이 붙은 혼합형은 피처 묶음마다 기준을 정합니다.</li>
+  <li><b>데이텀 기호는 쓰임이 있을 때만 답니다.</b> 기하공차가 참조하거나, 그 면이나 축에서 위치 치수를 2개 이상 잴 때만 답니다. 두께·Ø 같은 크기, 대칭 피치, 위치 치수 1개뿐이면 기호 없이 그 면에서 잽니다. 글자는 단 것만 A부터 붙입니다.</li>
+</ul>
+<h3>필렛과 모따기</h3>
+<p>FeatureManager의 필렛·모따기 피처를 패턴·대칭 사본까지 <b>곳마다</b> 찾아, 모든 곳에 R·C 주기가 붙었는지 확인합니다. "R5가 도면 어딘가에 있다"만으로는 통과하지 않습니다. 같은 모양은 <code>24x R5</code>처럼 묶을 수 있고, 아주 작은 R은 일반 주석으로 처리할 수 있습니다.</p>
+<h3>표제란과 주서</h3>
+<ul>
+  <li>표제란은 도면 쪽 속성에 씁니다. 파트 파일은 건드리지 않습니다. 파트 속성 값을 기본으로 가져오고, 비어 있는 '제도'·'작성부서'는 프로필로 채웁니다.</li>
+  <li>도번, 수량, 후처리, 공차처럼 모르는 값은 비워 두고 보고에서 묻습니다. 칸에 다 들어가지 않는 도명은 줄여서 쓰고 보고에 적습니다.</li>
+  <li>주서(일반공차, 지시 없는 모따기·모깎기 등)의 기본 문구는 문장 규칙 4절에 있습니다. "주서 넣지 마"라고 하면 그 도면에서는 빼고, 표제란만 채웁니다.</li>
+</ul>
+</section>
+
+<section id="checks">
+<h2><span class="n">06</span>검사와 빨간 원</h2>
+<p class="sub">아래 표의 위 세 항목이 모두 0이 되어야 도면이 끝납니다. CNC와 MDL 표시는 실패가 아니라 확인할 거리입니다.</p>
+<div class="tw"><table>
+<tr><th>항목</th><th>보는 것</th><th>0이 아니면</th></tr>
+<tr><td><span class="pill bad">불일치</span></td><td>치수마다 모델에서 잰 기대값과 도면 값이 같은지, 모서리를 제대로 잡았는지</td><td>Claude가 잡은 모서리를 고칩니다</td></tr>
+<tr><td><span class="pill bad">배치</span></td><td>글자끼리 겹침, 글자 위를 지나는 선, 도면틀·표제란 침범</td><td>글자 위치를 옮깁니다</td></tr>
+<tr><td><span class="pill bad">누락</span></td><td>모든 구멍 묶음의 주기와 수량, 모든 면·구멍 중심이 데이텀까지 치수로 이어지는지, R·지름, 필렛·모따기 곳마다</td><td>치수나 주기를 추가합니다. 주석으로 대신한 것은 이유를 <code>waivers.json</code>에 적고 보고합니다</td></tr>
+<tr><td><span class="pill warn">CNC-n</span></td><td>가공 불가 의심: 날카로운 내부 모서리, 최소 공구 R보다 작은 R, 너무 깊은 R, T슬롯 커터가 필요한 언더컷, 10D보다 깊은 구멍</td><td>PDF 빨간 원과 메모로 표시합니다. 설계를 바꿀지 가공처와 확인할지는 사람이 정합니다</td></tr>
+<tr><td><span class="pill warn">MDL-n</span></td><td>폭 1.5 mm 미만의 띠 모양 면. 도면에 이중선으로 보이며, 대개 스케치 끝점이 조금 어긋난 모델 잔여물입니다</td><td>모델을 고칠지, 그대로 치수를 줄지 사용자에게 묻습니다</td></tr>
+<tr><td><span class="pill ok">파트 불변</span></td><td>작업 전후 파트 파일의 SHA-256</td><td>달라지면 크게 경고합니다</td></tr>
+</table></div>
+<p>빨간 원은 PDF 주석이라 뷰어에서 숨기거나 지울 수 있습니다. 가공처에 보낼 때는 지우세요. 판정 기준(최소 공구 R 1 mm, 깊이/공구 지름 5배 등)은 설정의 CNC 검사 항목에서 바꿉니다.</p>
+</section>
+
+<section id="revise">
+<h2><span class="n">07</span>PDF로 고치기</h2>
+<p class="sub">받은 PDF에 표시해서 돌려주면 표시한 곳만 고친 다음 버전을 만듭니다. 나머지가 그대로인지는 자동으로 비교합니다.</p>
+<figure>
+<svg viewBox="0 0 760 150" role="img" aria-label="수정 루프: v1 PDF에 표시, 요청, v2에서 표시한 곳만 수정, 비교">
+  <defs><marker id="fc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,1 L10,5 L0,9 z" class="ahd"/></marker></defs>
+  <rect class="box" x="10" y="30" width="150" height="80" rx="10"/><text class="t" x="85" y="58">v1 PDF</text>
+  <circle class="red" cx="118" cy="86" r="13"/><text class="ts" x="64" y="90">"R3으로"</text>
+  <rect class="box" x="200" y="30" width="160" height="80" rx="10"/><text class="t" x="280" y="62">Claude에게</text><text class="ts" x="280" y="82">"표시한 데 고쳐줘"</text>
+  <rect class="box acc" x="400" y="30" width="160" height="80" rx="10"/><text class="t" x="480" y="62">v2</text><text class="ts" x="480" y="82">표시한 곳만 수정</text>
+  <rect class="box" x="600" y="30" width="150" height="80" rx="10"/><text class="t" x="675" y="62">비교·검사</text><text class="ts" x="675" y="82">표시 밖 변경 0</text>
+  <path class="arr" d="M160 70 H198" marker-end="url(#fc)"/><path class="arr" d="M360 70 H398" marker-end="url(#fc)"/><path class="arr" d="M560 70 H598" marker-end="url(#fc)"/>
+</svg>
+</figure>
+<ol>
+  <li>PDF 뷰어(Acrobat Reader, Edge, Foxit 등)에서 고칠 곳에 <b>원·사각형·펜</b>으로 표시합니다.</li>
+  <li>표시에 메모를 달거나 바로 옆에 메모·텍스트 상자를 둡니다. 예: "이 치수 오른쪽으로", "위치 치수 빠짐".</li>
+  <li>저장한 뒤 Claude에게 <code>이 PDF에 표시한 데 고쳐줘: "C:\…\bracket_claudedrawing_v1_표시.pdf"</code>라고 합니다. 파일 이름은 바꿔도 됩니다.</li>
+</ol>
+<ul>
+  <li>Edge·Chrome 펜으로 그리고 저장한 PDF도 읽습니다. 표시가 페이지 그림으로 합쳐져도 원본 PDF를 글자 위치로 찾아 맞춥니다.</li>
+  <li>손글씨 스캔은 읽지 않습니다. 빨간 CNC 원은 지우지 않아도 됩니다.</li>
+  <li>메모가 형상을 바꾸라는 뜻(예: "R3으로")이면 도면 숫자만 바꾸지 않습니다. 도면과 모델이 어긋나므로 "모델 수정 필요"로 보고합니다.</li>
+  <li>도면 폴더를 옮겨도 됩니다. 원래 경로에 파일이 없으면 작업 기록에서 같은 이름의 도면을 찾습니다.</li>
+</ul>
+</section>
+
+<section id="settings">
+<h2><span class="n">08</span>설정 바꾸기</h2>
+<p class="sub">세 가지 방법이 있고, 모두 같은 파일 <code>~\.claude\claudedrawing\preferences.md</code>을 고칩니다. 저장할 때마다 이전 파일을 백업합니다(최근 30개).</p>
+<div class="cards">
+  <div class="card"><b>설정 화면</b><p><code>claudedrawing settings</code>로 브라우저에 이 PC 전용 화면을 엽니다. 치수 방식은 그림으로 고르고, 나머지는 표에서 바꿉니다.</p></div>
+  <div class="card"><b>Claude에게 말하기</b><p>"앞으로 위치 치수는 직렬로 해줘"라고 하면 Claude가 설정을 바꾸고 알려 줍니다.</p></div>
+  <div class="card"><b>명령</b><p><code>claudedrawing set dim_style chain</code>. 값을 검사하고 주석을 지키며 저장합니다.</p></div>
+</div>
+<h3>설정 화면</h3>
+<div class="tw"><table>
+<tr><th>탭</th><th>하는 일</th></tr>
+<tr><td>설정</td><td>치수 방식 그림 카드, 값 표(기본값과 비교, 한 줄씩 되돌리기), 주기 표기 미리보기(<code>8x Ø4.5 관통</code>). 바꾸면 아래 막대에 변경 수가 나오고 <kbd>Ctrl</kbd>+<kbd>S</kbd> 또는 저장 버튼으로 저장합니다.</td></tr>
+<tr><td>문장 규칙</td><td>Claude가 읽는 규칙 글(파일 아래쪽)을 목차를 보며 고칩니다.</td></tr>
+<tr><td>최근 도면</td><td>만든 도면과 검사 결과(불일치·배치·누락·CNC·예외)를 보고 PDF나 폴더를 엽니다.</td></tr>
+<tr><td>환경 점검</td><td><code>doctor</code>와 같습니다. 해결 명령은 복사 버튼으로 복사합니다.</td></tr>
+<tr><td>공유·백업</td><td>설정 파일 내보내기·가져오기, 백업 목록에서 되돌리기.</td></tr>
+</table></div>
+<p>화면은 <code>127.0.0.1</code>에서만 열리고 실행할 때마다 새 토큰을 씁니다. 페이지를 닫으면 5분 뒤 스스로 꺼집니다.</p>
+<h3>자주 바꾸는 값</h3>
+<div class="tw"><table>
+<tr><th>값</th><th>뜻</th><th>기본값</th></tr>
+<tr><td><code>output_dir</code></td><td>도면 저장 폴더. <code>{part_dir}</code> = 파트가 있는 폴더, <code>{part}</code> = 파트 이름</td><td><code>{part_dir}</code></td></tr>
+<tr><td><code>template_keyword</code></td><td>템플릿이 여러 개일 때 이름에 이 글자가 든 것을 먼저 고름 (예: <code>한_</code>)</td><td>비어 있음</td></tr>
+<tr><td><code>sheet_order</code></td><td>쓸 시트 크기. 뷰가 들어가는 가장 작은 것을 고름</td><td>A3, A2, A1, A0</td></tr>
+<tr><td><code>dim_style</code></td><td>mixed(혼합) · baseline(병렬) · chain(직렬)</td><td>mixed</td></tr>
+<tr><td><code>max_stack</code></td><td>혼합 방식에서 한쪽에 쌓는 병렬 치수 수</td><td>3</td></tr>
+<tr><td><code>datum_symbols</code></td><td>데이텀 기호 표시(쓰임이 있는 데이텀만)</td><td>켜기</td></tr>
+<tr><td><code>qty_format</code> · <code>word_thru</code> · <code>depth_prefix</code> · <code>pcd_format</code></td><td>주기 글자: <code>8x</code>, <code>관통</code>, <code>DP 8</code>, <code>P.C.D: Ø70, 120°</code></td><td>그림과 같음</td></tr>
+<tr><td><code>min_tool_radius_mm</code> · <code>max_depth_per_tool_dia</code></td><td>CNC 표시 기준: 최소 공구 R, 깊이/공구 지름</td><td>1.0 mm · 5</td></tr>
+<tr><td><code>thin_face_mm</code></td><td>이보다 좁은 띠 면을 MDL로 표시</td><td>1.5 mm</td></tr>
+</table></div>
+</section>
+
+<section id="team">
+<h2><span class="n">09</span>팀에서 쓰기</h2>
+<ul>
+  <li><b>팀 표준 설정</b>: 한 사람이 설정 화면의 <b>공유·백업 → 내보내기</b>로 <code>.md</code> 파일을 만들어 나눠 줍니다. 받은 사람은 <b>가져오기</b>에서 바뀌는 값을 확인하고 고른 것만 적용합니다. 문장 규칙은 따로 체크해야 바뀝니다. 프로필은 내보내지 않습니다.</li>
+  <li><b>업데이트</b>: <code>claudedrawing update</code>가 저장소를 <code>git pull --ff-only</code>로 받습니다. 설정 파일은 저장소 밖에 있어 그대로 남습니다. 스킬 폴더에 커밋하지 않은 변경이 있으면 멈춥니다.</li>
+  <li><b>저장소 접근</b>: 비공개 저장소라 GitHub 계정마다 권한(collaborator)이 필요합니다. <code>doctor</code>가 접근 가능 여부를 알려 줍니다.</li>
+</ul>
+<div class="note warn">회사 업무로 만든 도구입니다. 저장소를 공개하거나 회사 밖에 나누기 전에 회사 정책을 확인하세요. 저장소에는 회사 템플릿, 파트, 도면, PDF를 넣지 않습니다(<code>.gitignore</code>가 막음).</div>
+</section>
+
+<section id="commands">
+<h2><span class="n">10</span>명령 모음</h2>
+<p class="sub">PATH에 등록하지 않았다면 <code>claudedrawing</code> 대신 <code>python "&lt;스킬 폴더&gt;\scripts\app.py"</code>로 실행하세요.</p>
+<div class="tw"><table>
+<tr><th>명령</th><th>하는 일</th></tr>
+<tr><td><code>claudedrawing login</code></td><td>프로필, GitHub, 환경 점검, 명령 등록</td></tr>
+<tr><td><code>claudedrawing settings</code></td><td>설정 화면 (<code>--no-browser</code>: 주소만 출력)</td></tr>
+<tr><td><code>claudedrawing doctor</code></td><td>환경 점검 (<code>--json</code> 가능)</td></tr>
+<tr><td><code>claudedrawing jobs</code></td><td>최근 도면과 검사 결과</td></tr>
+<tr><td><code>claudedrawing get [키]</code> · <code>set &lt;키&gt; &lt;값&gt;</code></td><td>설정 값 보기·바꾸기</td></tr>
+<tr><td><code>claudedrawing export [파일]</code> · <code>import &lt;파일&gt; [--with-rules]</code></td><td>설정 파일 주고받기</td></tr>
+<tr><td><code>claudedrawing update</code></td><td>스킬 업데이트</td></tr>
+<tr><td><code>claudedrawing finish</code></td><td>claudedrawing이 띄운 SolidWorks만 닫기 (작업이 중간에 끊겼을 때)</td></tr>
+</table></div>
+</section>
+
+<section id="safety">
+<h2><span class="n">11</span>안전장치</h2>
+<ul>
+  <li><b>파트</b>: 읽기 전용으로만 엽니다. 작업 전후 SHA-256이 다르면 크게 경고합니다.</li>
+  <li><b>내 SolidWorks</b>: 작업용 SolidWorks를 따로 띄우고 그 프로세스에만 연결합니다. 이미 열어 둔 창에는 붙지 않습니다. 끝나면 그 창만 닫고, 작업 중 끈 SolidWorks 옵션(치수 입력 대화상자)을 원래대로 돌립니다.</li>
+  <li><b>파일</b>: 도면은 버전을 올려 새로 저장하고 기존 파일을 덮어쓰지 않습니다.</li>
+  <li><b>도면 숫자</b>: 모든 치수 값은 모델에서 옵니다. 모델과 다른 숫자를 도면에 적지 않습니다.</li>
+  <li><b>설정 화면</b>: 이 PC에서만 열리고 외부로 보내는 것이 없습니다. 열 수 있는 파일은 작업 기록에 있는 도면·PDF·폴더뿐입니다.</li>
+</ul>
+</section>
+
+<section id="trouble">
+<h2><span class="n">12</span>문제 해결</h2>
+<p class="sub">먼저 <code>claudedrawing doctor</code>를 실행하세요. 대부분은 거기서 원인과 해결 명령이 나옵니다.</p>
+<div class="tw"><table>
+<tr><th>증상</th><th>원인과 해결</th></tr>
+<tr><td>작업 후 SolidWorks 창이 하나 더 남아 있음</td><td>작업이 중간에 끊겼습니다. <code>claudedrawing finish</code>로 claudedrawing이 띄운 창만 닫습니다.</td></tr>
+<tr><td>"시트 A0 템플릿 없음"</td><td>설정의 시트 크기에 템플릿이 없는 크기가 들어 있습니다. 설정에서 빼거나 SolidWorks 템플릿 폴더에 추가하세요.</td></tr>
+<tr><td>템플릿을 못 찾음</td><td>SolidWorks 옵션 → 파일 위치 → 문서 템플릿에 회사 템플릿 폴더를 등록하세요.</td></tr>
+<tr><td>PDF가 안 만들어짐</td><td>Windows 기능에서 Microsoft Print to PDF를 켜거나, 설정의 <code>pdf_printer</code>를 바꾸세요.</td></tr>
+<tr><td>표제란 '제도'가 비어 있음</td><td>프로필이 없거나, 템플릿에 '제도' 칸이 없습니다. <code>claudedrawing login</code>으로 이름을 넣으세요.</td></tr>
+<tr><td>도면에 1 mm 남짓한 이중선 (MDL 원)</td><td>모델에 좁은 띠 면이 남아 있습니다. 해당 피처의 스케치 끝점을 확인하세요.</td></tr>
+<tr><td>PDF 표시를 못 찾음</td><td>스캔본이거나 표시가 없는 PDF입니다. 뷰어의 주석 도구(원·사각형·펜)로 다시 표시하세요.</td></tr>
+<tr><td><code>update</code>가 멈춤</td><td>스킬 폴더에 커밋하지 않은 변경이 있습니다. 변경을 정리한 뒤 다시 실행하세요.</td></tr>
+<tr><td><code>claudedrawing</code> 명령을 못 찾음</td><td>PATH 등록 전에 연 터미널입니다. 새 터미널을 열거나 <code>login --path</code>로 등록하세요.</td></tr>
+</table></div>
+</section>
+
+<section id="limits">
+<h2><span class="n">13</span>한계</h2>
+<ul>
+  <li>Windows와 SolidWorks에서만 동작합니다. 영문판 SolidWorks는 뷰 이름 대응만 있고 검증하지 않았습니다.</li>
+  <li>기울어진 면과 자유곡면은 누락 검사가 완전하지 않아 "사람 확인" 목록으로 보고합니다.</li>
+  <li>CNC 검사는 3축 기준입니다. 5축 가공과 도브테일 같은 특수 공구는 고려하지 않고, 광선 검사라 공구보다 좁은 틈을 놓칠 수 있습니다.</li>
+  <li>좌표 치수(ordinate) 방식은 아직 없습니다. 고르면 병렬로 대체됩니다.</li>
+  <li>기하공차는 사용자가 지시한 곳에만 넣습니다. 스스로 정하지 않습니다.</li>
+</ul>
+</section>
+
+<section id="files">
+<h2><span class="n">14</span>파일 위치</h2>
+<div class="tw"><table>
+<tr><th>무엇</th><th>위치</th></tr>
+<tr><td>스킬(작업 순서, 스크립트, 이 가이드)</td><td><code>~\.claude\skills\claudedrawing</code> (다른 곳에 두고 정션으로 연결해도 됨)</td></tr>
+<tr><td>선호 설정, 프로필, 템플릿 분석 캐시</td><td><code>~\.claude\claudedrawing\</code> (<code>preferences.md</code>, <code>profile.json</code>, <code>templates.json</code>)</td></tr>
+<tr><td>설정 백업</td><td><code>~\.claude\claudedrawing\backups\</code></td></tr>
+<tr><td>도면과 PDF</td><td>설정의 <code>output_dir</code> (기본: 파트가 있는 폴더)</td></tr>
+<tr><td>작업 기록(조사 결과, 작도 스크립트, 로그)</td><td><code>%TEMP%\claudedrawing\&lt;도면 이름&gt;\</code>. 필요한 것은 결과 폴더의 <code>_build_vN</code>에도 복사됩니다</td></tr>
+</table></div>
+</section>
+
+<footer>claudedrawing · 이 문서는 저장소의 <code>docs/guide.html</code>입니다. 설치·명령 요약은 <code>README.md</code>, Claude가 따르는 규칙은 <code>SKILL.md</code>와 <code>references/</code>에 있습니다.</footer>
+</main>
+</div>
+<script>
+"use strict";
+// dimension-style pictures (same drawing as the settings page)
+(function(){
+  const NS = "http://www.w3.org/2000/svg";
+  const E = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const sets = {
+    mixed: ["혼합 mixed (기본)", "위치는 데이텀에서 한 번, 크기·피치는 피처 옆", [[20,60,60],[20,150,47],[60,90,146,1],[150,180,146,1]]],
+    baseline: ["병렬 baseline", "모든 위치를 데이텀에서. 치수선이 쌓임", [[20,60,60],[20,90,47],[20,150,34],[20,180,21]]],
+    chain: ["직렬 chain", "앞 피처에서 이어 잼. 오차 누적", [[20,60,60],[60,90,60],[90,150,60],[150,180,60]]],
+  };
+  const box = document.getElementById("styles");
+  for (const key of Object.keys(sets)){
+    const [name, desc, dims] = sets[key];
+    const s = E("svg", {viewBox:"0 0 240 160", role:"img", "aria-label": name});
+    const id = "g-" + key, d = E("defs", {}), m = E("marker", {id, viewBox:"0 0 10 10", refX:"10", refY:"5", markerWidth:"7", markerHeight:"7", orient:"auto-start-reverse"});
+    m.append(E("path", {d:"M0,1.5 L10,5 L0,8.5 z", class:"ah"})); d.append(m); s.append(d);
+    s.append(E("rect", {x:20, y:74, width:200, height:48, class:"plate"}));
+    for (const x of [60,90,150,180]){ s.append(E("line", {x1:x, y1:68, x2:x, y2:128, class:"cl"})); s.append(E("circle", {cx:x, cy:98, r:6, class:"hole"})); }
+    s.append(E("line", {x1:14, y1:98, x2:226, y2:98, class:"cl"}));
+    s.append(E("path", {d:"M20 108 l-9 -5 v10 z", style:"fill:var(--ink)"}));
+    for (const [a,b,y,below] of dims){
+      for (const x of [a,b]) s.append(E("line", {x1:x, y1: below ? 124 : 72, x2:x, y2: below ? y+4 : y-4, class:"ext"}));
+      s.append(E("line", {x1:a, y1:y, x2:b, y2:y, class:"dl", "marker-start":`url(#${id})`, "marker-end":`url(#${id})`}));
+      const t = E("text", {x:(a+b)/2, y:y-3, class:"dt"}); t.textContent = String((b-a)/2); s.append(t);
+    }
+    const f = document.createElement("figure"); f.append(s);
+    const bt = document.createElement("b"); bt.textContent = name; const p = document.createElement("p"); p.textContent = desc;
+    f.append(bt, p); box.append(f);
+  }
+})();
+// copy buttons on code blocks
+document.querySelectorAll("pre").forEach(pre => {
+  const b = document.createElement("button"); b.className = "cp"; b.type = "button"; b.textContent = "복사";
+  b.onclick = async () => { try { await navigator.clipboard.writeText(pre.querySelector("code").innerText); b.textContent = "복사됨"; setTimeout(() => b.textContent = "복사", 1500); } catch (e) {} };
+  pre.append(b);
+});
+// highlight the section in view
+const links = [...document.querySelectorAll("#toc a")];
+const io = new IntersectionObserver(es => { es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id)); }); }, {rootMargin: "-20% 0px -70% 0px"});
+document.querySelectorAll("main section").forEach(s => io.observe(s));
+</script>
+</body>
+</html>

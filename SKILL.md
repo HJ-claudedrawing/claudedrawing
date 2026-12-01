@@ -16,6 +16,10 @@ description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)�
 3. **파일 이름**: `{파트이름}_claudedrawing_v{n}.SLDDRW` / `.pdf`. 버전은 자동으로 올라간다. 기존 파일을 덮어쓰지 않는다.
 4. **템플릿**은 사용자 SolidWorks 설정의 템플릿 폴더에서 고른다(`template.py`). 임의 템플릿을 쓰지 않는다.
 5. **선호 설정을 먼저 읽는다**: `~/.claude/claudedrawing/preferences.md`. 첫 실행 때 기본값에서 복사된다. 위쪽 값은 스크립트가 읽고, 아래 문장 규칙은 Claude가 읽고 지킨다. 사용자가 "앞으로는 ~하게"라고 하면 이 파일을 고친다.
+   - 위쪽 값은 `python scripts/app.py set <키> <값>`으로 바꾼다. 검증하고, 주석을 유지하고, 백업을 남긴다. 문장 규칙은 파일을 직접 고친다(고치기 전 `app.py`가 쓰는 `backups/`에 사본이 없으면 먼저 `python -c "import sys; sys.path.insert(0,'scripts'); import prefs_io; prefs_io.backup('claude')"`).
+   - 사용자가 "설정 화면 열어줘"라고 하면 `python scripts/app.py settings`를 백그라운드로 실행하고, 출력된 주소를 알려 준다. 사용자가 직접 띄우려면 `claudedrawing settings`.
+   - 처음 쓰는 사용자에게는 `claudedrawing login`(또는 `python scripts/app.py login`)을 권한다. 이 명령은 묻는 단계가 있으니 사용자가 직접 터미널에서 실행한다.
+   - 프로필(`~/.claude/claudedrawing/profile.json`)의 이름·부서는 표제란 '제도'·'작성부서'가 파트 속성에도 호출 값에도 없을 때만 들어간다. 다른 사람 이름을 지어내지 않는다.
 6. **모르는 값은 지어내지 않는다**: 도번, 수량, 후처리, 공차, 탭 규격은 비워 두고 보고에서 묻는다.
 7. **도면 숫자를 모델과 다르게 고치지 않는다.** 치수 값은 항상 모델에서 온다. 형상을 바꾸라는 요청이면 "모델 수정 필요"로 보고한다.
 
@@ -152,6 +156,7 @@ python scripts/revise.py finish <work> [--keep-sw]   # finalize 전부(인쇄·�
 
 ## 5. 문제가 생기면
 
+- 먼저 `python scripts/app.py doctor`로 환경을 점검한다(SolidWorks, 템플릿, 패키지, PDF 프린터, 남은 내 인스턴스, GitHub).
 - `references/api-notes.md`: SolidWorks API 함정과 해결법. 예: PDF는 인쇄로 만든다, 원 치수는 중심 기준으로 고정한다, 단면이 뒤집힌다, 데이텀을 치수에 붙인다.
 - 템플릿 분석이 이상하면 `python scripts/template.py info <tpl> --refresh`를 돌린다. 결과는 `~/.claude/claudedrawing/templates.json`에 캐시된다.
 - 내 SolidWorks가 남아 있으면 `python scripts/swconn.py finish`. 사용자 PID는 절대 건드리지 않는다.

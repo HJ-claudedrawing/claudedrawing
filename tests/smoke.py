@@ -4,7 +4,8 @@
 
 --fresh-home runs with an empty user profile folder for the skill (no preferences.md, no template
 cache), like a first install. Outputs go to %TEMP%/claudedrawing/smoke_out; the user's preferences,
-parts and SolidWorks session are not touched.
+parts and SolidWorks session are not touched. With --fresh-home a login profile is written there and the
+title block's empty 제도 field must show its name.
 Checks: demo parts match their spec volume; bracket and flange drawings build with 0 MISMATCH,
 0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners, using the
 geometry the survey cached, with the same result as a fresh read;
@@ -35,6 +36,9 @@ if "--fresh-home" in sys.argv:
     os.makedirs(home)
     env["USERPROFILE"] = home
     env["HOME"] = home
+    # a login profile: the title block's empty '제도' field takes this name (drawlib.title)
+    os.makedirs(os.path.join(home, ".claude", "claudedrawing"))
+    json.dump({"name": "SmokeTester", "dept": "QA"}, open(os.path.join(home, ".claude", "claudedrawing", "profile.json"), "w"))
 results = []
 
 
@@ -84,6 +88,14 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     check(part + " notes block measured after its text height was set",
           bool(nb) and bool(ml) and abs(float(ml[-1][0]) - (nb[0][2] - nb[0][0])) < 2 and abs(float(ml[-1][1]) - (nb[0][3] - nb[0][1])) < 2,
           "build measured %s, drawing has %s" % (ml[-1:] , nb[:1]))
+    if "--fresh-home" in sys.argv:
+        m = re.findall(r"title: relinked .* set (\[.*\])", open(os.path.join(work, "build.log"), encoding="utf-8").read())
+        if m and "'제도'" in m[-1]:
+            import fitz
+            txt = "".join(pg.get_text() for pg in fitz.open(rep["pdf"]))
+            check(part + " title: profile name fills the empty 제도 field", "SmokeTester" in txt)
+        else:
+            print("[SKIP] %s title: the template has no 제도 field, profile not used" % part)
     if part == "demo_bracket":
         kinds = [i["kind"] for i in rep["cnc"]["issues"]]
         check("bracket CNC finds 4 sharp + 4 small R", kinds.count("sharp_corner") == 4 and kinds.count("small_radius") == 4, str(kinds))

@@ -6,6 +6,7 @@
     python job.py verify <job.json>     -> re-hash the part and fail loudly if it changed
 """
 import datetime
+import glob
 import json
 import os
 import re
@@ -164,6 +165,31 @@ def verify_part(job):
         raise SystemExit("!! PART FILE CHANGED: %s\n   before %s\n   after  %s" % (job["part"], job["part_sha256"], now))
     print("part untouched (sha256 %s...)" % now[:16])
     return True
+
+
+def locate(path):
+    """A drawing or PDF that was moved after it was made: the recorded path is gone, so look for the same file
+    name in the job records (their paths are updated when outputs move) and in the current output folder."""
+    if not path or os.path.exists(path):
+        return path
+    name = os.path.basename(path).lower()
+    for jf in glob.glob(os.path.join(WORK_ROOT, "*", "job.json")):
+        try:
+            j = json.load(open(jf, encoding="utf-8"))
+        except Exception:
+            continue
+        for k in ("drawing", "pdf"):
+            p = j.get(k)
+            if p and os.path.basename(p).lower() == name and os.path.exists(p):
+                return p
+    m = NAME_RE.match(os.path.splitext(os.path.basename(path))[0])
+    if m:
+        od = load_prefs().get("output_dir") or ""
+        if "{part_dir}" not in od:
+            cand = os.path.join(_fmt(od, part=m.group("part")), os.path.basename(path))
+            if os.path.exists(cand):
+                return cand
+    return path
 
 
 def next_job_from_drawing(drawing, part=None):

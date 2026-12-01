@@ -2,6 +2,8 @@
 
 **SolidWorks 파트로 CNC 가공 도면을 그리는 Claude Code 스킬.** 파트는 읽기만 합니다. 사용자의 템플릿과 선호 설정을 따르고, 치수 누락과 가공 불가 내부 R을 검사합니다. 사용자가 PDF에 표시한 곳만 고치는 수정 루프도 있습니다.
 
+**사용 가이드:** [docs/guide.html](docs/guide.html). 설치, 처음 설정, 도면 요청법, 검사와 빨간 원, PDF 수정 루프, 설정 화면, 문제 해결을 다룹니다. 브라우저로 열어 보세요.
+
 > A Claude Code skill that drafts machining drawings from SolidWorks parts (read-only), in your own template and dimensioning style, checks for missing dimensions and non-machinable internal corners, prints a PDF, and applies only the changes you mark up on that PDF. Korean-first; English summary at the end.
 
 ## 하는 일
@@ -39,7 +41,46 @@ git clone https://github.com/<owner>/claudedrawing "$env:USERPROFILE\.claude\ski
 python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirements.txt"
 ```
 
-Claude Code를 다시 시작하면 스킬 목록에 `claudedrawing`이 보입니다. 첫 실행 때 `~/.claude/claudedrawing/preferences.md`가 만들어집니다. 저장 폴더, 템플릿, 치수 방식, 주기 표기, 최소 공구 R을 여기서 고치세요.
+그다음 시작 설정을 한 번 실행합니다.
+
+```powershell
+python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login
+```
+
+`login`은 네 단계입니다.
+1. 이름과 부서를 받습니다. 이 PC에만 저장되고, 도면 표제란의 '제도'·'작성부서' 칸이 비어 있으면 채웁니다.
+2. GitHub 로그인(`gh`)과 저장소 접근을 확인합니다. 업데이트를 받을 때 씁니다.
+3. 환경을 점검합니다: SolidWorks, 템플릿, Python 패키지, PDF 프린터.
+4. `claudedrawing` 명령을 사용자 PATH에 등록할지 묻습니다. 등록하면 새 터미널부터 어디서나 `claudedrawing`으로 실행됩니다.
+
+Claude Code를 다시 시작하면 스킬 목록에 `claudedrawing`이 보입니다.
+
+## 설정 화면과 명령
+
+```powershell
+claudedrawing settings     # 설정 화면 (브라우저에 이 PC 전용 페이지가 열림)
+claudedrawing doctor       # 환경 점검
+claudedrawing jobs         # 최근 도면과 검사 결과
+claudedrawing get [키]      # 설정 값 보기
+claudedrawing set dim_style chain
+claudedrawing export / import <파일>   # 설정 파일 주고받기
+claudedrawing update       # 스킬 업데이트 (git pull --ff-only)
+claudedrawing finish       # claudedrawing이 띄운 SolidWorks만 닫기
+```
+
+설정 화면에는 탭이 다섯 개 있습니다.
+
+| 탭 | 하는 일 |
+|---|---|
+| 설정 | 치수 방식을 그림 카드(혼합·병렬·직렬)로 고릅니다. 나머지 값은 표에서 바꾸고, 기본값과 비교하며 하나씩 되돌릴 수 있습니다. 주기 표기는 `8x Ø4.5 관통`처럼 바로 미리 보입니다 |
+| 문장 규칙 | Claude가 읽는 문장 규칙(`preferences.md` 아래쪽)을 목차를 보며 고칩니다 |
+| 최근 도면 | 만든 도면과 검사 결과(불일치·배치·누락·CNC)를 보고, PDF나 폴더를 엽니다 |
+| 환경 점검 | `doctor`와 같은 내용입니다. 해결 명령은 복사 버튼으로 복사합니다 |
+| 공유·백업 | 설정 파일 내보내기·가져오기(바뀌는 값을 보여 주고 고른 것만 적용). 저장할 때마다 이전 파일을 백업하므로 되돌릴 수 있습니다(최근 30개) |
+
+- 설정 화면은 `127.0.0.1`에서만 열리고 실행할 때마다 새 토큰이 붙은 주소를 씁니다. 외부로 보내는 것은 없습니다(GitHub 확인만 `gh`가 GitHub에 묻습니다).
+- 페이지를 닫으면 5분 뒤 스스로 꺼집니다. `preferences.md`를 직접 고쳐도 됩니다. 화면은 주석과 순서를 그대로 둡니다.
+- 프로필(이름·부서)은 내보내기 파일에 들어가지 않습니다.
 
 ## 사용 예
 
@@ -68,13 +109,19 @@ scripts/                 swconn(연결), job(이름·버전·선호), survey(조
                          cnc_check(가공성), pdfout(인쇄·좌표·주석), markup·revise(수정 루프), finalize(마무리 일괄)
 references/              API 함정, 주기 형식, 데이텀 전략, CNC 기준, 수정 루프, drawlib API
 examples/                데모 파트 생성기, 빌드 스크립트 예, 수정 스크립트 예
-tests/                   smoke.py (전체 흐름), fake_markup.py (사용자 표시 흉내)
+scripts/app.py           login, settings(로컬 설정 화면 = webui.html), doctor, jobs, get/set, export/import, update
+scripts/prefs_io.py      preferences.md 읽기·쓰기(주석 유지), 백업, 내보내기·가져오기, 프로필
+bin/                     claudedrawing.cmd (Windows), claudedrawing (Git Bash)
+tests/                   smoke.py (전체 흐름), fake_markup.py (사용자 표시 흉내),
+                         app_test.py (설정 파일·서버), webui_test.py (헤드리스 Edge로 설정 화면 클릭 시험)
 ```
 
 ## 점검
 
 ```powershell
 python tests\smoke.py      # 데모 파트 생성 → 도면 → 검사 → 표시 → v2 → 비교 (SolidWorks 필요, 약 10분)
+python tests\app_test.py   # 설정 파일 읽기·쓰기, 백업, 가져오기, 설정 화면 서버 (SolidWorks 불필요, 수 초)
+python tests\webui_test.py # 설정 화면을 헤드리스 Edge로 눌러 보는 시험 (Edge 또는 Chrome 필요, 약 30초)
 ```
 
 ## 한계
@@ -98,5 +145,6 @@ MIT. 연결 코드 일부는 [solidworks-automation-skill](https://github.com/wz
 - **Your conventions:** your company template is picked from SolidWorks' own settings. Datum-based dimensions and your callout style come from an editable `preferences.md`.
 - **Checks:** a coverage check verifies that every hole, face position and radius is defined. A CNC check marks internal corners an end mill cannot cut with red circles on the printed PDF.
 - **Revisions:** mark the PDF with circles and comments and only those places change in the next version. A before/after comparison proves nothing else moved.
+- **Settings app:** `python scripts/app.py login` sets up a local profile (name/department for the title block), checks GitHub access and the environment, and can add a `claudedrawing` command to PATH. `claudedrawing settings` opens a local page (127.0.0.1 only, per-run token) to pick the dimensioning style from pictures, edit preferences in a table, edit the rule text, see recent drawings with their check results, run the environment check, and export/import settings with automatic backups.
 
 Requires Windows, licensed SolidWorks, Python 3.10+ (pywin32, numpy, pymupdf) and Claude Code. Install by cloning into `~/.claude/skills/claudedrawing`.

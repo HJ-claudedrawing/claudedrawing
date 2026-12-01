@@ -1,0 +1,105 @@
+// Injected by app.py only when CD_SELFTEST=1 (tests/webui_test.py). Clicks through the settings page in a
+// throw-away home and writes the results into <pre id="selftest"> for headless Edge's --dump-dom.
+(async () => {
+  if (!new URLSearchParams(location.search).has("selftest")) return;   // screenshots load the page without it
+  const out = [];
+  const errs = [];
+  if (typeof api !== "function" || typeof showTab !== "function") {     // the page's own script did not run (syntax error)
+    const pre = document.createElement("pre"); pre.id = "selftest";
+    pre.textContent = "FAIL page script did not run (syntax error? run: node --check on the <script> of webui.html)\nSELFTEST-DONE";
+    document.body.append(pre);
+    return;
+  }
+  window.addEventListener("error", e => errs.push(String(e.message)));
+  window.addEventListener("unhandledrejection", e => errs.push(String(e.reason)));
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  // headless --virtual-time-budget fast-forwards timers, so wait on real round trips to the server instead of the clock
+  async function until(f, ms = 15000) { for (let i = 0; i < ms / 10; i++) { try { if (await f()) return true; } catch (e) {}
+    await fetch("/api/ping", {headers: {"X-CD-Token": TOKEN}}).catch(() => {}); await new Promise(r => setTimeout(r, 0)); } return false; }
+  const ok = (name, cond, info) => out.push((cond ? "ok   " : "FAIL ") + name + (cond || info === undefined ? "" : "  " + info));
+  const q = s => document.querySelector(s);
+  const fire = (e, type) => e.dispatchEvent(new Event(type, {bubbles: true}));
+  const state = () => api("state");
+  try {
+    ok("page loaded", await until(() => q('.row[data-key="max_stack"]')));
+    ok("three style cards", document.querySelectorAll(".style").length === 3);
+    ok("sample callout", q("#sample").textContent.includes("8x Ø4.5 관통"), q("#sample").textContent);
+    // style card -> dirty bar
+    [...document.querySelectorAll(".style")].find(b => b.textContent.includes("chain")).click();
+    ok("style click marks dirty", q("#savebar").classList.contains("show") && q("#saveTxt").textContent.includes("치수 방식"), q("#saveTxt").textContent);
+    // stepper +
+    q('.row[data-key="max_stack"] .stepper button:last-child').click();
+    ok("stepper", q('.row[data-key="max_stack"] .stepper span').textContent === "4");
+    // switch
+    const sw = q('.row[data-key="datum_symbols"] input'); sw.click();
+    ok("switch", draft.datum_symbols === false);
+    // scales text
+    const sc = q('.row[data-key="scales"] input'); sc.value = "1:1, 1:2, 5:1"; fire(sc, "input");
+    ok("scales parse", JSON.stringify(draft.scales) === "[1,0.5,5]", JSON.stringify(draft.scales));
+    // sheet size toggles
+    const had = draft.sheet_order.includes("A2"), ORD = ["A4", "A3", "A2", "A1", "A0"];
+    [...document.querySelectorAll('.row[data-key="sheet_order"] .seg button')].find(b => b.textContent === "A2").click();
+    ok("sheet toggle keeps small->large order", draft.sheet_order.includes("A2") !== had &&
+       JSON.stringify(draft.sheet_order) === JSON.stringify(ORD.filter(x => draft.sheet_order.includes(x))), JSON.stringify(draft.sheet_order));
+    // qty format updates the sample live
+    const qf = q('.row[data-key="qty_format"] input'); qf.value = "{n}-"; fire(qf, "input");
+    ok("sample follows qty_format", q("#sample").textContent.includes("8-Ø4.5"), q("#sample").textContent);
+    // bad value -> server error shown, nothing written
+    const th = q('.row[data-key="text_height_mm"] input'); th.value = "99"; fire(th, "input");
+    q("#saveBtn").click();
+    ok("server error shown on the row", await until(() => q('.row[data-key="text_height_mm"] .err')));
+    let st = await state();
+    ok("nothing written on error", st.rows.find(r => r.key === "max_stack").value === 3);
+    th.value = "3.2"; fire(th, "input");
+    // save
+    q("#saveBtn").click();
+    ok("saved", await until(() => q("#toast").textContent.includes("저장했습니다")), q("#toast").textContent);
+    st = await state();
+    const v = k => st.rows.find(r => r.key === k).value;
+    ok("saved values", v("dim_style") === "chain" && v("max_stack") === 4 && v("datum_symbols") === false && JSON.stringify(v("scales")) === "[1,0.5,5]" && v("qty_format") === "{n}-",
+       JSON.stringify([v("dim_style"), v("max_stack"), v("datum_symbols"), v("scales"), v("qty_format")]));
+    ok("bar hidden after save", await until(() => !q("#savebar").classList.contains("show")));
+    // reset one row to default
+    q('.row[data-key="max_stack"] .iconbtn').click();
+    ok("row reset marks dirty", q('.row[data-key="max_stack"]').classList.contains("dirty"));
+    q("#revertBtn").click();
+    ok("revert", !q("#savebar").classList.contains("show") && draft.max_stack === 4);
+    // rules tab
+    showTab("rules");
+    ok("outline", document.querySelectorAll("#outline button").length >= 3);
+    const ta = q("#body"); ta.value += "\n- 자가 시험 규칙\n"; fire(ta, "input");
+    ok("rules dirty", q("#saveTxt").textContent.includes("문장 규칙"));
+    q("#saveBtn").click();
+    ok("rules saved", await until(async () => (await state()).body.includes("자가 시험 규칙")));
+    // jobs
+    showTab("jobs");
+    ok("jobs table", await until(() => q("#jobsCard table") || q("#jobsCard .empty:not(:has(.spin))")));
+    // doctor
+    showTab("doctor");
+    ok("doctor rows", await until(() => document.querySelectorAll(".check").length >= 8, 40000), document.querySelectorAll(".check").length);
+    // share: import preview + apply
+    showTab("share");
+    const exp = (await api("export")).text.replace("max_stack: 4", "max_stack: 2");
+    await previewImport(new File([exp], "x.md"));
+    ok("import preview", await until(() => q("#importBox .chg")));
+    [...q("#importBox").querySelectorAll("button")].find(b => b.textContent.includes("적용")).click();
+    ok("import applied", await until(async () => (await state()).rows.find(r => r.key === "max_stack").value === 2));
+    // backups: two-step restore
+    await until(() => q("#backupBox table"));
+    const rb = q("#backupBox tbody tr:nth-child(2) button");
+    rb.click();
+    ok("restore asks twice", rb.textContent.includes("한 번 더"));
+    rb.click();
+    ok("restored", await until(() => q("#toast").textContent.includes("되돌렸습니다")));
+    // profile dialog
+    q("#profileBtn").click();
+    q("#pName").value = "시험 사용자"; q("#pDept").value = "시험팀";
+    q("#pSave").click();
+    ok("profile", await until(() => q("#profileTxt").textContent.includes("시험 사용자")));
+  } catch (e) {
+    errs.push("selftest: " + e);
+  }
+  ok("no page errors", !errs.length, errs.join(" | "));
+  const pre = document.createElement("pre"); pre.id = "selftest"; pre.textContent = out.join("\n") + "\nSELFTEST-DONE";
+  document.body.append(pre);
+})();

@@ -320,6 +320,8 @@ def run(pdf, drawing=None, out=None, ref=None, with_inventory=False):
     drawing = drawing or c.get("drawing")
     if c.get("ref_pdf") and not (drawing and os.path.exists(drawing)):
         drawing = os.path.splitext(c["ref_pdf"])[0] + ".SLDDRW"
+    import job as jobmod
+    drawing = jobmod.locate(drawing)                 # the drawing may have been moved since it was printed
     sw, pid = get_sw()
     close_drawings(sw)
     d = open_readonly(sw, drawing)                   # one open for the annotations and the model edges

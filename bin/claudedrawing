@@ -1,0 +1,3 @@
+#!/bin/sh
+# claudedrawing for Git Bash / WSL-less shells on Windows
+PYTHONUTF8=1 exec python "$(dirname "$0")/../scripts/app.py" "$@"
