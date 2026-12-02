@@ -58,7 +58,7 @@ tr:first-child td{border-top:0}
 .steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
 .steps>li::after{content:"";position:absolute;left:13.5px;top:32px;bottom:2px;width:1px;background:var(--line)}
 .steps>li:last-child::after{display:none}
-.steps>li>b{display:block}
+.steps>li>b:first-child{display:block}
 .note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0;font-size:14px}
 .note.warn{border-color:var(--warn);background:var(--warn-soft)}
 .note b{font-weight:700}
@@ -92,6 +92,28 @@ svg .ahd{fill:var(--muted)}svg .ahd.acc{fill:var(--accent)}
 svg .red{stroke:#e03131;fill:none;stroke-width:1.6}
 svg .redt{fill:#e03131;font:600 10px var(--mono)}
 .callout{display:inline-block;font-family:var(--mono);font-size:13.5px;line-height:1.5;background:var(--panel);border:1px dashed var(--line);border-radius:6px;padding:6px 12px;white-space:pre;margin:4px 8px 4px 0;vertical-align:top}
+/* terminal look-alike: what the PowerShell window shows (not a block to copy) */
+.term{margin:12px 0 16px;border-radius:10px;overflow:hidden;border:1px solid #243049;background:#0d1424;color:#d3d9e3}
+.term .bar{display:flex;align-items:center;gap:8px;padding:7px 12px;background:#1a2336;color:#98a4b8;font-size:12px;line-height:1}
+.term .bar i{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:3px;background:#2a5fd0;color:#fff;font:700 9px/1 var(--mono);font-style:normal}
+.term .body{padding:12px 16px;white-space:pre;overflow-x:auto;font:13px/1.65 var(--mono)}
+.term .p{color:#8f9bb0}.term .c{color:#ffe08a}.term .y{color:#6fdc9c}.term .w{color:#ffc95c}.term .e{color:#ff8b8b}
+.term .a{color:#8fb4ff;font-family:"Pretendard Variable",Pretendard,"Segoe UI","Malgun Gothic",sans-serif;font-size:12.5px}
+.term-cap{font-size:13px;color:var(--faint);margin:-8px 0 16px}
+.steps pre,.steps .term{margin:8px 0 6px}
+.steps>li p{margin:4px 0}
+.do{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.do>div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
+.do>div>b:first-child{display:block;margin-bottom:2px}
+.do code{white-space:nowrap}
+.mark-x{color:var(--bad);font-weight:700}.mark-o{color:var(--ok);font-weight:700}
+svg .ui{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
+svg .ui2{fill:var(--line2);stroke:none}
+svg .sel{fill:var(--accent-soft);stroke:var(--accent-line);stroke-width:1}
+svg .ink{fill:var(--ink);font:13px "Segoe UI","Malgun Gothic",sans-serif}
+svg .inkb{fill:var(--ink);font:600 13px "Segoe UI","Malgun Gothic",sans-serif}
+svg .mut{fill:var(--muted);font:11.5px "Segoe UI","Malgun Gothic",sans-serif}
+svg .lab{fill:var(--accent);font:600 12px "Segoe UI","Malgun Gothic",sans-serif}
 footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:var(--faint);font-size:13px}
 @media (max-width:900px){
   .layout{grid-template-columns:1fr}
@@ -101,6 +123,8 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:v
   main{padding:24px 16px 80px}
   h1{font-size:26px}
   .styles{grid-template-columns:1fr}
+  .do{grid-template-columns:1fr}
+  .term .body{font-size:12px}
 }
 @media print{nav.toc{display:none}.layout{display:block}main{max-width:none;padding:0}pre .cp{display:none}section{break-inside:avoid-page}}
 </style>
@@ -110,6 +134,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:v
 <nav class="toc" id="toc">
   <div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="6" fill="var(--accent)"/><path d="M7 18h12M7 18V8M7 8l2.2-2.2M7 8l-2.2-2.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/><circle cx="15" cy="12" r="2.6" stroke="#fff" stroke-width="1.5" fill="none"/></svg>claudedrawing</div>
   <a href="#overview">한눈에 보기</a>
+  <a href="#basics">PowerShell 기초</a>
   <a href="#install">설치</a>
   <a href="#login">처음 설정</a>
   <a href="#draw">도면 만들기</a>
@@ -129,7 +154,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:v
   <div class="kicker">사용 가이드</div>
   <h1>claudedrawing으로 가공 도면 만들기</h1>
   <p class="lead">SolidWorks 파트를 주면 Claude가 회사 템플릿에 가공 도면을 그리고, 치수 누락과 가공 불가 모서리를 검사한 뒤 PDF까지 뽑아 줍니다. 고칠 곳은 PDF에 동그라미를 쳐서 돌려주면 그 부분만 고칩니다.</p>
-  <div class="meta">2026-12-01 기준 · Windows + SolidWorks + Claude Code</div>
+  <div class="meta">2026-12-02 기준 · Windows + SolidWorks + Claude Code</div>
 </header>
 
 <section id="overview">
@@ -159,49 +184,214 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);color:v
   <div class="card"><b>빠짐 검사</b><p>모든 구멍, 면 위치, R, 필렛·모따기 한 곳 한 곳이 도면에 정해졌는지 검사합니다.</p></div>
   <div class="card"><b>가공성 표시</b><p>엔드밀로 못 깎는 내부 모서리, 작은 R, 언더컷에 PDF 빨간 원과 설명을 답니다.</p></div>
 </div>
-<div class="note"><b>빠른 시작</b> — ① 저장소를 받고 패키지를 설치합니다(<a href="#install">설치</a>). ② <code>claudedrawing login</code>을 한 번 실행합니다. ③ Claude Code에 <code>"C:\…\파트.SLDPRT" 가공 도면 그려줘</code>라고 말합니다.</div>
+<div class="note"><b>처음 쓰는 분</b> — 아래 순서대로 따라 하세요. 설치부터 첫 도면 요청까지 30–40분쯤 걸립니다.
+<ol style="margin:6px 0 0">
+  <li><a href="#basics">PowerShell 기초</a>: 명령 창을 여는 법, 명령을 붙여넣고 실행하는 법 (5분)</li>
+  <li><a href="#install">설치</a>: Python, git, GitHub, Claude Code, 스킬 (20분, 대부분 다운로드 대기)</li>
+  <li><a href="#login">처음 설정</a>: <code>login</code> 한 번, 새 창에서 <code>claudedrawing doctor</code>로 확인 (5분)</li>
+  <li><a href="#draw">도면 만들기</a>: Claude Code에 <code>"C:\…\파트.SLDPRT" 가공 도면 그려줘</code></li>
+</ol></div>
+</section>
+
+<section id="basics">
+<h2><span class="n">02</span>PowerShell 기초</h2>
+<p class="sub">설치, 처음 설정, 설정 화면 열기는 모두 <b>PowerShell</b> 창에 명령을 넣어서 합니다. 처음이라면 이 절만 읽으면 충분합니다.</p>
+
+<h3>PowerShell 열기</h3>
+<figure>
+<svg viewBox="0 0 760 210" role="img" aria-label="시작 메뉴에서 powershell을 검색해 Windows PowerShell을 여는 화면">
+  <rect class="ui" x="10" y="44" width="150" height="122" rx="12"/>
+  <rect class="sel" x="55" y="78" width="60" height="54" rx="10"/>
+  <g transform="translate(70 90)"><rect width="13" height="13" fill="var(--accent)"/><rect x="16" width="13" height="13" fill="var(--accent)"/><rect y="16" width="13" height="13" fill="var(--accent)"/><rect x="16" y="16" width="13" height="13" fill="var(--accent)"/></g>
+  <text class="t" x="85" y="152">⊞ 키 누르기</text>
+  <text class="lab" x="85" y="30" text-anchor="middle">1</text>
+  <path class="arr" d="M168 105 H200" marker-end="url(#fa)"/>
+  <rect class="ui" x="208" y="44" width="330" height="152" rx="12"/>
+  <rect class="ui2" x="224" y="58" width="298" height="34" rx="17"/>
+  <circle cx="244" cy="75" r="6" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M248.5 79.5 l4 4" stroke="var(--muted)" stroke-width="1.6"/>
+  <text class="inkb" x="262" y="80">powershell</text><rect x="338" y="66" width="1.6" height="18" fill="var(--ink)"/>
+  <text class="mut" x="226" y="114">가장 정확한 항목</text>
+  <rect class="sel" x="224" y="122" width="298" height="56" rx="8"/>
+  <rect x="238" y="134" width="32" height="32" rx="5" fill="#2a5fd0"/><text x="254" y="155" fill="#fff" style="font:700 12px var(--mono);text-anchor:middle">&gt;_</text>
+  <text class="inkb" x="282" y="147">Windows PowerShell</text><text class="mut" x="282" y="165">앱</text>
+  <text class="lab" x="373" y="30" text-anchor="middle">2  ·  powershell 입력  →  3  ·  Enter</text>
+  <path class="arr" d="M546 120 H578" marker-end="url(#fa)"/>
+  <rect x="586" y="44" width="164" height="122" rx="10" fill="#0d1424" stroke="#243049"/>
+  <rect x="586" y="44" width="164" height="22" rx="10" fill="#1a2336"/><rect x="586" y="56" width="164" height="10" fill="#1a2336"/>
+  <text x="598" y="59" fill="#98a4b8" style="font:11px 'Malgun Gothic',sans-serif">Windows PowerShell</text>
+  <text x="598" y="92" fill="#8f9bb0" style="font:11px var(--mono)">PS C:\Users\홍길동&gt;</text><rect x="718" y="82" width="7" height="13" fill="#d3d9e3"/>
+  <text class="lab" x="668" y="30" text-anchor="middle">준비 끝</text>
+  <text class="mut" x="668" y="186" text-anchor="middle">PS …&gt; 뒤에 명령을 넣습니다</text>
+</svg>
+<figcaption>검색창을 따로 누르지 않아도 됩니다. 시작 메뉴가 열리면 바로 <code>powershell</code>을 치세요.</figcaption>
+</figure>
+<ul>
+  <li><b>다른 방법</b>: <kbd>⊞</kbd>+<kbd>X</kbd> → <b>터미널</b>(Windows 11). 같은 PowerShell이고 탭으로 여러 개를 열 수 있습니다.</li>
+  <li><b>폴더에서 바로 열기</b>: 파일 탐색기 주소창을 누르고 <code>powershell</code>을 친 뒤 <kbd>Enter</kbd>를 누르면 <b>그 폴더 위치에서</b> 열립니다. Claude Code를 파트 폴더에서 시작할 때 편합니다.</li>
+</ul>
+<div class="note warn"><b>관리자 권한으로 열지 마세요.</b> 일반 창이면 충분합니다. 창 제목이 <b>관리자: Windows PowerShell</b>이고 위치가 <code>C:\WINDOWS\system32</code>이면 관리자 창입니다. 회사 PC에서는 관리자 창이 다른 계정으로 실행되어 설정이 엉뚱한 사용자에게 저장될 수 있습니다.</div>
+
+<h3>명령 넣고 실행하기</h3>
+<ol class="steps">
+  <li><b>복사</b>이 가이드의 회색 명령 상자에 마우스를 올리면 오른쪽 위에 <b>복사</b> 버튼이 나옵니다. 직접 쳐도 됩니다.</li>
+  <li><b>붙여넣기</b>PowerShell 창에서 <kbd>Ctrl</kbd>+<kbd>V</kbd> 또는 <b>마우스 오른쪽 클릭</b>.</li>
+  <li><b>실행</b><kbd>Enter</kbd>. 결과가 나오고 맨 아래에 <code>PS …&gt;</code>가 다시 보이면 끝난 것입니다.</li>
+</ol>
+<p>예를 들어 <code>python --version</code>을 넣으면 이렇게 보입니다.</p>
+<div class="term"><div class="bar"><i>&gt;_</i>Windows PowerShell</div><div class="body"><span class="p">PS C:\Users\홍길동&gt;</span> <span class="c">python</span> --version
+Python 3.12.10
+<span class="p">PS C:\Users\홍길동&gt;</span>                      <span class="a">← 다시 나오면 끝. 다음 명령을 넣으면 됩니다</span></div></div>
+
+<h3>꼭 지킬 것</h3>
+<div class="do">
+  <div><b>철자와 띄어쓰기를 그대로</b>한 글자만 달라도 동작하지 않습니다.<br><span class="mark-x">✗</span> <code>claudedrawing setting</code><br><span class="mark-o">✓</span> <code>claudedrawing settings</code></div>
+  <div><b>설치한 뒤에는 창을 새로 열기</b>프로그램을 설치하거나 명령을 등록한 뒤에는 PowerShell 창을 닫고 새로 여세요. 이미 열려 있던 창은 새로 설치한 것을 찾지 못합니다.</div>
+  <div><b>띄어쓰기가 있는 경로는 큰따옴표로</b><code>"C:\CAD\Main Pillar.SLDPRT"</code>처럼 감쌉니다. 탐색기의 <b>경로로 복사</b>는 따옴표까지 복사해 줍니다.</div>
+  <div><b>자리 표시는 내 값으로</b><code>OWNER</code>, <code>&lt;파일&gt;</code>처럼 대문자나 꺾쇠로 된 부분은 바꿔 넣습니다. <code>#</code> 뒤는 설명이라 같이 붙여넣어도 무시됩니다.</div>
+</div>
+<p>철자가 틀리면 이런 빨간 글이 나옵니다. 잘못된 것은 <code>invalid choice: 'setting'</code> 부분이고, 괄호 안이 쓸 수 있는 명령입니다.</p>
+<div class="term"><div class="bar"><i>&gt;_</i>Windows PowerShell</div><div class="body"><span class="p">PS C:\Users\홍길동&gt;</span> <span class="c">claudedrawing</span> setting
+<span class="e">usage: claudedrawing [-h] {login,settings,doctor,jobs,get,set,export,import,update,finish} ...
+claudedrawing: error: argument cmd: invalid choice: 'setting' (choose from login, settings, ...)</span></div></div>
+
+<h3>알아 두면 편한 것</h3>
+<div class="tw"><table>
+<tr><th>하고 싶은 것</th><th>하는 법</th></tr>
+<tr><td>끝났는지 알기</td><td>맨 아래에 <code>PS …&gt;</code>가 다시 나오면 끝입니다. 안 나오면 아직 실행 중입니다(설정 화면은 닫을 때까지 계속 실행 중).</td></tr>
+<tr><td>실행 중인 것 멈추기</td><td><kbd>Ctrl</kbd>+<kbd>C</kbd></td></tr>
+<tr><td>방금 넣은 명령 다시</td><td><kbd>↑</kbd> 키로 이전 명령을 불러와 <kbd>Enter</kbd></td></tr>
+<tr><td>창이 멈춘 것 같을 때</td><td>창 안을 마우스로 누르면 '선택' 상태가 되어 프로그램이 잠시 멈춥니다(창 제목에 <b>선택</b>). <kbd>Esc</kbd>를 누르세요.</td></tr>
+<tr><td>화면 글자 복사</td><td>마우스로 끌어서 선택한 뒤 <kbd>Enter</kbd> 또는 오른쪽 클릭(터미널 앱은 <kbd>Ctrl</kbd>+<kbd>C</kbd>). 오류를 물어볼 때 그대로 붙여넣으면 됩니다.</td></tr>
+<tr><td>화면에 나온 주소 열기</td><td>터미널 앱은 <kbd>Ctrl</kbd>+클릭. 아니면 주소를 복사해 브라우저 주소창에 붙여넣습니다.</td></tr>
+<tr><td>창 닫기</td><td><code>exit</code> 또는 X 버튼. 그 창에서 실행 중이던 것(설정 화면 등)도 같이 꺼집니다.</td></tr>
+</table></div>
 </section>
 
 <section id="install">
-<h2><span class="n">02</span>설치</h2>
-<p class="sub">한 PC에 한 번만 하면 됩니다.</p>
+<h2><span class="n">03</span>설치</h2>
+<p class="sub">PC마다 한 번만 합니다. PowerShell 창 하나로 끝까지 하고, 처음이면 20분쯤 걸립니다. 대부분은 다운로드를 기다리는 시간입니다.</p>
 <div class="tw"><table>
 <tr><th>준비물</th><th>설명</th></tr>
 <tr><td>Windows 10/11</td><td>SolidWorks API(COM)를 쓰므로 Windows 전용입니다.</td></tr>
 <tr><td>SolidWorks</td><td>라이선스가 있는 설치본. 2025 SP5 한국어판에서 검증했습니다. 영문판은 미검증입니다.</td></tr>
-<tr><td>Python 3.10 이상</td><td>패키지: pywin32, numpy, PyMuPDF (<code>requirements.txt</code>)</td></tr>
-<tr><td>Microsoft Print to PDF</td><td>Windows 기본 PDF 프린터. PDF는 이 프린터로 인쇄해서 만듭니다.</td></tr>
-<tr><td>Claude Code</td><td>도면 작업은 Claude Code 대화에서 합니다.</td></tr>
-<tr><td>git, GitHub CLI(<code>gh</code>)</td><td>저장소를 받고 업데이트할 때 씁니다. 저장소는 비공개라 관리자에게 접근 권한을 받아야 합니다.</td></tr>
+<tr><td>Claude Code 계정</td><td>Pro, Max, Team, Enterprise 요금제나 Console(API) 계정. 무료 요금제로는 Claude Code를 쓸 수 없습니다.</td></tr>
+<tr><td>GitHub 계정</td><td>스킬 저장소가 비공개라 관리자에게 접근 권한(초대)을 받아야 합니다. 계정이 없으면 github.com에서 만드세요.</td></tr>
+<tr><td>Microsoft Print to PDF</td><td>Windows 기본 PDF 프린터. PDF는 이 프린터로 인쇄해서 만듭니다. 대부분의 PC에 이미 있습니다.</td></tr>
+<tr><td>Python, git, gh, Claude Code</td><td>아래 1–2단계에서 확인하고 없으면 설치합니다.</td></tr>
 </table></div>
-<pre><code># 1) 스킬 받기: Claude Code가 스킬을 찾는 폴더에 둡니다 (저장소 주소는 관리자에게)
-git clone https://github.com/&lt;owner&gt;/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"
 
-# 2) 패키지 설치
-python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirements.txt"
-
-# 3) 처음 설정 (다음 절)
-python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login</code></pre>
-<p>Claude Code를 다시 시작하면 스킬 목록에 <code>claudedrawing</code>이 나타납니다.</p>
-<div class="note">스킬 폴더를 다른 곳(예: 작업 폴더)에 두고 싶으면 그 폴더로 clone한 뒤 <code>~\.claude\skills\claudedrawing</code>에 정션을 만드세요. PowerShell에서 <code>New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\skills\claudedrawing" -Target "&lt;실제 폴더&gt;"</code>를 실행하면 됩니다. 설정 폴더 <code>~\.claude\claudedrawing</code>도 같은 방법으로 옮길 수 있습니다.</div>
+<ol class="steps">
+  <li><b>이미 있는 것 확인</b>
+    <p>PowerShell에 한 줄씩 넣고 <kbd>Enter</kbd>를 누릅니다.</p>
+<pre><code>python --version
+git --version
+gh --version
+claude --version</code></pre>
+    <p>버전 숫자(예: <code>Python 3.12.10</code>, <code>git version 2.47.1</code>)가 나오면 이미 설치된 것입니다. 빨간 글로 <code>인식되지 않습니다</code>가 나오거나 Microsoft Store가 열리면 없는 것이니 2단계에서 설치합니다. Python은 3.10 이상이어야 합니다.</p>
+  </li>
+  <li><b>없는 것만 설치</b>
+    <p>필요한 줄만 넣어도 되고, 전부 붙여넣어도 됩니다. 이미 있는 것은 건너뛰거나 최신으로 올립니다.</p>
+<pre><code>winget install -e --id Python.Python.3.12     # Python
+winget install -e --id Git.Git                # git
+winget install -e --id GitHub.cli             # gh (GitHub CLI)
+irm https://claude.ai/install.ps1 | iex       # Claude Code</code></pre>
+    <ul>
+      <li>처음 <code>winget</code>을 쓰면 <code>모든 원본 계약 조건에 동의하십니까?</code>가 나옵니다. <kbd>Y</kbd> → <kbd>Enter</kbd>.</li>
+      <li>"이 앱이 디바이스를 변경할 수 있도록 허용하시겠어요?" 창이 뜨면 <b>예</b>를 누릅니다.</li>
+      <li>Claude Code 설치는 다운로드하는 동안 아무것도 표시하지 않습니다. <code>PS …&gt;</code>가 다시 나올 때까지 기다리세요.</li>
+      <li><code>winget</code>을 찾을 수 없다고 나오면 Microsoft Store에서 <b>앱 설치 관리자</b>를 업데이트하세요. 또는 python.org에서 Python을 받아 설치하고, 설치 첫 화면 아래의 <b>Add python.exe to PATH</b>를 꼭 체크하세요.</li>
+    </ul>
+    <p><b>모두 끝나면 PowerShell 창을 닫고 새로 연 뒤</b> 1단계를 다시 해서 네 개 모두 버전이 나오는지 확인합니다.</p>
+  </li>
+  <li><b>GitHub 로그인</b>
+    <p>먼저 관리자에게 내 GitHub 아이디를 알려 저장소 초대를 받고, 메일이나 github.com 알림에서 <b>Accept invitation</b>을 누르세요. 그다음 로그인합니다.</p>
+<pre><code>gh auth login --hostname github.com --git-protocol https --web</code></pre>
+<div class="term"><div class="bar"><i>&gt;_</i>Windows PowerShell</div><div class="body">? Authenticate Git with your GitHub credentials? (Y/n)    <span class="a">← Enter</span>
+! First copy your one-time code: <span class="w">ABCD-1234</span>              <span class="a">← 이 코드를 적어 두고</span>
+Press Enter to open https://github.com/login/device in your browser...   <span class="a">← Enter</span>
+<span class="y">✓</span> Authentication complete.
+<span class="y">✓</span> Logged in as <span class="w">내아이디</span>                                      <span class="a">← 성공</span></div></div>
+    <p>브라우저가 열리면 GitHub에 로그인하고, 적어 둔 코드를 넣고, <b>Authorize</b>를 누릅니다. 그다음 PowerShell로 돌아오면 됩니다.</p>
+  </li>
+  <li><b>스킬 받기</b>
+    <p><code>OWNER</code>를 관리자가 알려 준 GitHub 계정 이름으로 바꿔서 넣습니다. Claude Code가 스킬을 찾는 폴더로 받습니다.</p>
+<pre><code>gh repo clone OWNER/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"</code></pre>
+    <p><code>Cloning into …</code>가 나오고 <code>PS …&gt;</code>로 돌아오면 끝입니다. <code>Could not resolve to a Repository</code>가 나오면 초대를 아직 수락하지 않았거나 <code>OWNER</code>가 틀린 것입니다.</p>
+  </li>
+  <li><b>Python 패키지 설치</b>
+<pre><code>python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirements.txt"</code></pre>
+    <p>마지막 줄에 <code>Successfully installed …</code>나 <code>Requirement already satisfied</code>가 나오면 됩니다. 노란 <code>WARNING</code>은 무시해도 됩니다.</p>
+  </li>
+  <li><b>처음 설정 시작</b>
+<pre><code>python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login</code></pre>
+    <p>묻는 말에 답하는 방법은 <a href="#login">다음 절</a>에 있습니다.</p>
+  </li>
+</ol>
+<div class="note"><b>고급</b> · 스킬 폴더를 다른 곳(예: 작업 폴더)에 두고 싶으면 그 폴더로 clone한 뒤 <code>~\.claude\skills\claudedrawing</code>에 정션을 만드세요. PowerShell에서 <code>New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\skills\claudedrawing" -Target "&lt;실제 폴더&gt;"</code>를 실행하면 됩니다. 설정 폴더 <code>~\.claude\claudedrawing</code>도 같은 방법으로 옮길 수 있습니다.</div>
 </section>
 
 <section id="login">
-<h2><span class="n">03</span>처음 설정: <code>login</code></h2>
-<p class="sub">묻는 단계가 있으니 PowerShell 창에서 직접 실행하세요. 서버 계정이 아니라 <b>이 PC의 프로필</b>과 GitHub 확인입니다.</p>
+<h2><span class="n">04</span>처음 설정: <code>login</code></h2>
+<p class="sub">설치 6단계에서 시작한 <code>login</code>이 네 가지를 차례로 묻습니다. 서버 계정이 아니라 <b>이 PC의 프로필</b>과 GitHub 확인입니다. 끝의 <code>(Y/n)</code>는 대문자 쪽이 기본값이라 <kbd>Enter</kbd>만 눌러도 "예"입니다.</p>
+<div class="term"><div class="bar"><i>&gt;_</i>Windows PowerShell</div><div class="body">claudedrawing 시작 설정
+
+1/4 프로필 (이 PC에만 저장: C:\Users\홍길동\.claude\claudedrawing\profile.json)
+  이름 (표제란 '제도'): <span class="c">홍길동</span>                    <span class="a">← 이름을 치고 Enter</span>
+  부서 (표제란 '작성부서'): <span class="c">기구설계</span>              <span class="a">← 부서를 치고 Enter</span>
+  저장: 홍길동 · 기구설계
+
+2/4 GitHub (스킬 받기·업데이트용)
+  내아이디 로그인; OWNER/claudedrawing 접근 가능     <span class="a">← 설치 3단계에서 로그인했으면 확인만</span>
+
+3/4 환경 점검
+ <span class="y">✓</span> Python             3.12.10
+ <span class="y">✓</span> SolidWorks         SOLIDWORKS 2025
+ <span class="y">✓</span> 도면 템플릿        7개 (C:\SOLIDWORKS Setting\…)
+ <span class="y">✓</span> PDF 프린터         Microsoft Print to PDF
+ …
+
+4/4 'claudedrawing' 명령 등록
+  사용자 PATH에 C:\Users\홍길동\.claude\skills\claudedrawing\bin 를 추가할까요? (Y/n):   <span class="a">← Enter</span>
+  추가했습니다. 새 터미널부터 'claudedrawing'으로 실행됩니다.
+
+설정 화면을 열까요? (Y/n):                       <span class="a">← Enter면 브라우저에 설정 화면이 열림</span></div></div>
 <ol class="steps">
-  <li><b>프로필</b>이름과 부서를 받습니다. 이 PC에만 저장되고 공유 파일에는 들어가지 않습니다. 도면 표제란의 '제도'·'작성부서' 칸이 비어 있을 때 이 값으로 채웁니다. 파트 속성에 이미 이름이 있으면 그 값을 그대로 둡니다.</li>
-  <li><b>GitHub</b><code>gh</code> 로그인과 저장소 접근을 확인합니다. 로그인이 안 되어 있으면 <code>gh auth login</code>을 바로 실행할지 묻습니다.</li>
+  <li><b>프로필</b>이름과 부서는 이 PC에만 저장되고 공유 파일에는 들어가지 않습니다. 도면 표제란의 '제도'·'작성부서' 칸이 비어 있을 때 이 값으로 채웁니다. 파트 속성에 이미 이름이 있으면 그 값을 그대로 둡니다.</li>
+  <li><b>GitHub</b><code>gh</code> 로그인과 저장소 접근을 확인합니다. 로그인이 안 되어 있으면 <code>gh auth login</code>을 바로 실행할지 묻습니다. "접근 불가"가 나오면 관리자에게 초대를 요청하세요.</li>
   <li><b>환경 점검</b>SolidWorks, 템플릿, Python 패키지, PDF 프린터, 저장 폴더를 확인합니다(<code>doctor</code>와 같은 내용).</li>
-  <li><b>명령 등록</b><code>bin</code> 폴더를 사용자 PATH에 넣을지 묻습니다. 넣으면 새 터미널부터 어디서나 <code>claudedrawing</code>으로 실행됩니다.</li>
+  <li><b>명령 등록</b><kbd>Enter</kbd>를 누르면 어디서나 <code>claudedrawing</code>으로 실행할 수 있게 등록합니다. <b>지금 창에서는 아직 안 되고, 새 창부터</b> 됩니다.</li>
 </ol>
-<pre><code>claudedrawing doctor     # 다시 점검하고 싶을 때
-claudedrawing settings   # 설정 화면</code></pre>
+<p>설정 화면이 열렸다면 둘러본 뒤 오른쪽 위 <b>종료</b>를 누르세요. 그다음 <b>PowerShell 창을 닫고 새로 열어</b> 점검합니다.</p>
+<pre><code>claudedrawing doctor</code></pre>
+<div class="term"><div class="bar"><i>&gt;_</i>Windows PowerShell</div><div class="body"> <span class="y">✓</span> Python             3.12.10
+ <span class="y">✓</span> Python 패키지      pywin32, numpy, PyMuPDF
+ <span class="y">✓</span> SolidWorks         SOLIDWORKS 2025
+ …
+ <span class="w">!</span> GitHub             로그인 안 됨
+                      → gh auth login                <span class="a">← 이 명령을 복사해 실행하면 해결</span>
+
+ 통과 11 · 확인 1 · 실패 0                         <span class="a">← 실패 0이면 준비 끝</span></div></div>
+<ul>
+  <li><span class="pill ok">✓ 통과</span> 문제없음. <span class="pill warn">! 확인</span> 쓸 수는 있지만 고치면 좋음. <span class="pill bad">✗ 실패</span> 고쳐야 도면을 만들 수 있음.</li>
+  <li><code>!</code>나 <code>✗</code> 줄 아래 <code>→</code> 뒤에 해결 명령이 나오면 그대로 복사해 실행하세요.</li>
+  <li><code>claudedrawing</code>을 찾을 수 없다고 나오면 새 창을 열지 않은 것입니다. 창을 닫고 다시 여세요.</li>
+</ul>
 </section>
 
 <section id="draw">
-<h2><span class="n">04</span>도면 만들기</h2>
+<h2><span class="n">05</span>도면 만들기</h2>
 <p class="sub">Claude Code 대화창에 파트 경로와 아는 정보를 적으면 됩니다. 모르는 값은 Claude가 지어내지 않고 비워 둔 뒤 보고에서 묻습니다.</p>
+<h3>Claude Code 열고 요청하기</h3>
+<ol class="steps">
+  <li><b>파트 경로 복사</b>파일 탐색기에서 파트(<code>.SLDPRT</code>)를 오른쪽 클릭 → <b>경로로 복사</b>. Windows 11은 파일을 고르고 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>도 됩니다. Windows 10은 <kbd>Shift</kbd>를 누른 채 오른쪽 클릭해야 메뉴에 나옵니다.</li>
+  <li><b>파트 폴더에서 PowerShell 열기</b>탐색기 주소창에 <code>powershell</code> → <kbd>Enter</kbd>. 다른 위치에서 열어도 되지만, 파트 폴더에서 열면 Claude가 허락을 덜 묻습니다.</li>
+  <li><b>Claude Code 시작</b><code>claude</code>를 치고 <kbd>Enter</kbd>. 처음이면 브라우저가 열려 로그인합니다. 이 폴더를 믿는지(trust) 물으면 <b>Yes</b>를 고릅니다.</li>
+  <li><b>요청</b>입력창에 <kbd>Ctrl</kbd>+<kbd>V</kbd>로 경로를 붙이고 이어서 "가공 도면 그려줘"를 친 뒤 <kbd>Enter</kbd>. 아래 예처럼 수량·후처리를 같이 적으면 표제란과 주서에 들어갑니다.</li>
+  <li><b>허락하기</b>Claude는 명령을 실행하거나 파일을 쓰기 전에 물어봅니다. 화살표 키로 <b>Yes</b>를 고르고 <kbd>Enter</kbd>. 같은 종류를 매번 묻지 않게 하는 선택지도 있습니다.</li>
+  <li><b>기다리기</b>중간에 질문이 오면 답합니다. 끝나면 보고와 도면·PDF 경로가 나옵니다. Claude Code를 끝낼 때는 <code>/exit</code>.</li>
+</ol>
+<div class="note">작업 중에 SolidWorks 창이 하나 더 뜹니다. claudedrawing이 띄운 작업용 창이니 닫지 말고 두세요. 끝나면 저절로 닫힙니다. 내가 열어 둔 SolidWorks에는 손대지 않습니다.</div>
+<h3>요청 예시</h3>
 <div class="say">
   <div>"C:\CAD\bracket.SLDPRT" 가공 도면 그려줘. 수량 4EA, 흑색 아노다이징.<small>표제란과 주서에 수량·후처리가 들어갑니다</small></div>
   <div>"C:\CAD\gimbal" 폴더에 파트 5개 있어. 원본 건드리지 말고 각각 도면 만들어 줘. 이번엔 주서 넣지 마.<small>여러 파트를 한 번에, 이번만 주서 없이</small></div>
@@ -224,7 +414,7 @@ claudedrawing settings   # 설정 화면</code></pre>
 </section>
 
 <section id="rules">
-<h2><span class="n">05</span>도면 규칙 (기본값)</h2>
+<h2><span class="n">06</span>도면 규칙 (기본값)</h2>
 <p class="sub">아래는 기본 규칙입니다. 전부 <a href="#settings">설정</a>에서 바꿀 수 있습니다.</p>
 <h3>구멍 주기</h3>
 <p>구멍 바로 옆(10–25 mm)에 지시선으로 답니다. 구멍표(A1, B2 태그)는 쓰지 않습니다. 같은 뷰의 같은 구멍은 주기 하나로 묶고, 수량 합계는 조사 결과와 같아야 합니다.</p>
@@ -256,7 +446,7 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="checks">
-<h2><span class="n">06</span>검사와 빨간 원</h2>
+<h2><span class="n">07</span>검사와 빨간 원</h2>
 <p class="sub">아래 표의 위 세 항목이 모두 0이 되어야 도면이 끝납니다. CNC와 MDL 표시는 실패가 아니라 확인할 거리입니다.</p>
 <div class="tw"><table>
 <tr><th>항목</th><th>보는 것</th><th>0이 아니면</th></tr>
@@ -271,7 +461,7 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="revise">
-<h2><span class="n">07</span>PDF로 고치기</h2>
+<h2><span class="n">08</span>PDF로 고치기</h2>
 <p class="sub">받은 PDF에 표시해서 돌려주면 표시한 곳만 고친 다음 버전을 만듭니다. 나머지가 그대로인지는 자동으로 비교합니다.</p>
 <figure>
 <svg viewBox="0 0 760 150" role="img" aria-label="수정 루프: v1 PDF에 표시, 요청, v2에서 표시한 곳만 수정, 비교">
@@ -298,14 +488,29 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="settings">
-<h2><span class="n">08</span>설정 바꾸기</h2>
+<h2><span class="n">09</span>설정 바꾸기</h2>
 <p class="sub">세 가지 방법이 있고, 모두 같은 파일 <code>~\.claude\claudedrawing\preferences.md</code>을 고칩니다. 저장할 때마다 이전 파일을 백업합니다(최근 30개).</p>
 <div class="cards">
   <div class="card"><b>설정 화면</b><p><code>claudedrawing settings</code>로 브라우저에 이 PC 전용 화면을 엽니다. 치수 방식은 그림으로 고르고, 나머지는 표에서 바꿉니다.</p></div>
   <div class="card"><b>Claude에게 말하기</b><p>"앞으로 위치 치수는 직렬로 해줘"라고 하면 Claude가 설정을 바꾸고 알려 줍니다.</p></div>
   <div class="card"><b>명령</b><p><code>claudedrawing set dim_style chain</code>. 값을 검사하고 주석을 지키며 저장합니다.</p></div>
 </div>
-<h3>설정 화면</h3>
+<h3>설정 화면 열기</h3>
+<ol class="steps">
+  <li><b>PowerShell 열기</b><a href="#basics">PowerShell 기초</a>의 방법으로 새 창을 엽니다.</li>
+  <li><b>명령 넣기</b>settings 끝의 <b>s</b>까지 그대로 칩니다.
+<pre><code>claudedrawing settings</code></pre>
+  브라우저에 <b>claudedrawing 설정</b> 화면이 저절로 열립니다.</li>
+  <li><b>안 열리면</b>PowerShell에 나온 <code>설정 화면: http://127.0.0.1:…/?t=…</code> 주소를 <kbd>Ctrl</kbd>+클릭하거나, 복사해 브라우저 주소창에 붙여넣습니다.</li>
+  <li><b>쓰는 동안 PowerShell 창은 그대로</b>창을 닫으면 설정 화면도 꺼집니다. 창이 아무것도 안 하는 것처럼 보여도 정상입니다.</li>
+  <li><b>다 쓰면 종료</b>화면 오른쪽 위 <b>종료</b> 버튼이나 PowerShell에서 <kbd>Ctrl</kbd>+<kbd>C</kbd>. 페이지만 닫아도 5분 뒤 저절로 꺼집니다.</li>
+</ol>
+<div class="term"><div class="bar"><i>&gt;_</i>Windows PowerShell</div><div class="body"><span class="p">PS C:\Users\홍길동&gt;</span> <span class="c">claudedrawing</span> settings
+설정 화면: http://127.0.0.1:51234/?t=Ab3k…        <span class="a">← 이 주소가 브라우저에 열림</span>
+(이 PC에서만 열립니다. 닫으려면 페이지의 '종료' 또는 Ctrl+C)
+                                                <span class="a">← 쓰는 동안 여기서 멈춰 있는 것이 정상</span></div></div>
+<div class="note warn"><b>주소는 열 때마다 바뀝니다.</b> 예전 주소나 즐겨찾기는 "사이트에 연결할 수 없음"으로 나옵니다. 매번 <code>claudedrawing settings</code>로 여세요.</div>
+<h3>설정 화면의 탭</h3>
 <div class="tw"><table>
 <tr><th>탭</th><th>하는 일</th></tr>
 <tr><td>설정</td><td>치수 방식 그림 카드, 값 표(기본값과 비교, 한 줄씩 되돌리기), 주기 표기 미리보기(<code>8x Ø4.5 관통</code>). 바꾸면 아래 막대에 변경 수가 나오고 <kbd>Ctrl</kbd>+<kbd>S</kbd> 또는 저장 버튼으로 저장합니다.</td></tr>
@@ -331,7 +536,7 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="team">
-<h2><span class="n">09</span>팀에서 쓰기</h2>
+<h2><span class="n">10</span>팀에서 쓰기</h2>
 <ul>
   <li><b>팀 표준 설정</b>: 한 사람이 설정 화면의 <b>공유·백업 → 내보내기</b>로 <code>.md</code> 파일을 만들어 나눠 줍니다. 받은 사람은 <b>가져오기</b>에서 바뀌는 값을 확인하고 고른 것만 적용합니다. 문장 규칙은 따로 체크해야 바뀝니다. 프로필은 내보내지 않습니다.</li>
   <li><b>업데이트</b>: <code>claudedrawing update</code>가 저장소를 <code>git pull --ff-only</code>로 받습니다. 설정 파일은 저장소 밖에 있어 그대로 남습니다. 스킬 폴더에 커밋하지 않은 변경이 있으면 멈춥니다.</li>
@@ -341,7 +546,7 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="commands">
-<h2><span class="n">10</span>명령 모음</h2>
+<h2><span class="n">11</span>명령 모음</h2>
 <p class="sub">PATH에 등록하지 않았다면 <code>claudedrawing</code> 대신 <code>python "&lt;스킬 폴더&gt;\scripts\app.py"</code>로 실행하세요.</p>
 <div class="tw"><table>
 <tr><th>명령</th><th>하는 일</th></tr>
@@ -357,7 +562,7 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="safety">
-<h2><span class="n">11</span>안전장치</h2>
+<h2><span class="n">12</span>안전장치</h2>
 <ul>
   <li><b>파트</b>: 읽기 전용으로만 엽니다. 작업 전후 SHA-256이 다르면 크게 경고합니다.</li>
   <li><b>내 SolidWorks</b>: 작업용 SolidWorks를 따로 띄우고 그 프로세스에만 연결합니다. 이미 열어 둔 창에는 붙지 않습니다. 끝나면 그 창만 닫고, 작업 중 끈 SolidWorks 옵션(치수 입력 대화상자)을 원래대로 돌립니다.</li>
@@ -368,8 +573,21 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="trouble">
-<h2><span class="n">12</span>문제 해결</h2>
-<p class="sub">먼저 <code>claudedrawing doctor</code>를 실행하세요. 대부분은 거기서 원인과 해결 명령이 나옵니다.</p>
+<h2><span class="n">13</span>문제 해결</h2>
+<p class="sub">먼저 <code>claudedrawing doctor</code>를 실행하세요. 대부분은 거기서 원인과 해결 명령이 나옵니다. 그래도 모르겠으면 빨간 글을 통째로 복사해 Claude Code나 관리자에게 보여 주세요.</p>
+<h3>PowerShell·설치</h3>
+<div class="tw"><table>
+<tr><th>화면에 나온 것</th><th>원인과 해결</th></tr>
+<tr><td><code>'claudedrawing' 용어가 cmdlet, 함수, 스크립트 파일 또는 실행할 수 있는 프로그램 이름으로 인식되지 않습니다</code></td><td>명령 등록 전에 연 창이거나 등록하지 않았습니다. 창을 닫고 새로 여세요. 그래도 안 되면 <code>python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login --path</code>로 등록하세요. 등록 없이 쓰려면 <code>claudedrawing</code> 자리에 <code>python "…\scripts\app.py"</code>를 넣으면 됩니다.</td></tr>
+<tr><td><code>invalid choice: 'setting'</code></td><td>철자가 틀렸습니다. 괄호 안의 이름 그대로 치세요(<code>settings</code>).</td></tr>
+<tr><td><code>python</code>을 치면 Microsoft Store가 열림, 또는 <code>'python' … 인식되지 않습니다</code></td><td>Python이 없습니다. <a href="#install">설치</a> 2단계로 설치한 뒤 창을 새로 여세요.</td></tr>
+<tr><td><code>'irm' is not recognized</code> 또는 <code>'irm'은(는) 내부 또는 외부 명령 … 아닙니다</code></td><td>PowerShell이 아니라 명령 프롬프트(cmd) 창입니다. PowerShell을 여세요.</td></tr>
+<tr><td><code>Could not resolve to a Repository</code>, <code>Repository not found</code></td><td>저장소 초대를 수락하지 않았거나 GitHub 로그인 계정이 다릅니다. 메일·GitHub 알림에서 초대를 수락하고 <code>gh auth status</code>로 계정을 확인하세요.</td></tr>
+<tr><td>설정 화면 주소가 "사이트에 연결할 수 없음"</td><td>설정 화면이 이미 꺼졌습니다(종료, 창 닫음, 5분 미사용). <code>claudedrawing settings</code>로 다시 여세요. 주소는 매번 바뀝니다.</td></tr>
+<tr><td>PowerShell이 멈춘 것 같음</td><td>창 제목에 <b>선택</b>이 보이면 <kbd>Esc</kbd>. 설정 화면을 연 창은 원래 멈춘 것처럼 보입니다. 끝내려면 <kbd>Ctrl</kbd>+<kbd>C</kbd>.</td></tr>
+<tr><td><code>claude</code> 로그인 뒤 쓸 수 없다고 나옴</td><td>Claude Code는 Pro 이상 요금제나 Console 계정이 필요합니다. 회사 계정이 있는지 관리자에게 확인하세요.</td></tr>
+</table></div>
+<h3>도면 작업</h3>
 <div class="tw"><table>
 <tr><th>증상</th><th>원인과 해결</th></tr>
 <tr><td>작업 후 SolidWorks 창이 하나 더 남아 있음</td><td>작업이 중간에 끊겼습니다. <code>claudedrawing finish</code>로 claudedrawing이 띄운 창만 닫습니다.</td></tr>
@@ -379,13 +597,11 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 <tr><td>표제란 '제도'가 비어 있음</td><td>프로필이 없거나, 템플릿에 '제도' 칸이 없습니다. <code>claudedrawing login</code>으로 이름을 넣으세요.</td></tr>
 <tr><td>도면에 1 mm 남짓한 이중선 (MDL 원)</td><td>모델에 좁은 띠 면이 남아 있습니다. 해당 피처의 스케치 끝점을 확인하세요.</td></tr>
 <tr><td>PDF 표시를 못 찾음</td><td>스캔본이거나 표시가 없는 PDF입니다. 뷰어의 주석 도구(원·사각형·펜)로 다시 표시하세요.</td></tr>
-<tr><td><code>update</code>가 멈춤</td><td>스킬 폴더에 커밋하지 않은 변경이 있습니다. 변경을 정리한 뒤 다시 실행하세요.</td></tr>
-<tr><td><code>claudedrawing</code> 명령을 못 찾음</td><td>PATH 등록 전에 연 터미널입니다. 새 터미널을 열거나 <code>login --path</code>로 등록하세요.</td></tr>
-</table></div>
+<tr><td><code>update</code>가 멈춤</td><td>스킬 폴더에 커밋하지 않은 변경이 있습니다. 변경을 정리한 뒤 다시 실행하세요.</td></tr></table></div>
 </section>
 
 <section id="limits">
-<h2><span class="n">13</span>한계</h2>
+<h2><span class="n">14</span>한계</h2>
 <ul>
   <li>Windows와 SolidWorks에서만 동작합니다. 영문판 SolidWorks는 뷰 이름 대응만 있고 검증하지 않았습니다.</li>
   <li>기울어진 면과 자유곡면은 누락 검사가 완전하지 않아 "사람 확인" 목록으로 보고합니다.</li>
@@ -396,7 +612,7 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 </section>
 
 <section id="files">
-<h2><span class="n">14</span>파일 위치</h2>
+<h2><span class="n">15</span>파일 위치</h2>
 <div class="tw"><table>
 <tr><th>무엇</th><th>위치</th></tr>
 <tr><td>스킬(작업 순서, 스크립트, 이 가이드)</td><td><code>~\.claude\skills\claudedrawing</code> (다른 곳에 두고 정션으로 연결해도 됨)</td></tr>

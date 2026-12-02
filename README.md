@@ -2,7 +2,7 @@
 
 **SolidWorks 파트로 CNC 가공 도면을 그리는 Claude Code 스킬.** 파트는 읽기만 합니다. 사용자의 템플릿과 선호 설정을 따르고, 치수 누락과 가공 불가 내부 R을 검사합니다. 사용자가 PDF에 표시한 곳만 고치는 수정 루프도 있습니다.
 
-**사용 가이드:** [docs/guide.html](docs/guide.html). 설치, 처음 설정, 도면 요청법, 검사와 빨간 원, PDF 수정 루프, 설정 화면, 문제 해결을 다룹니다. 브라우저로 열어 보세요.
+**사용 가이드:** [docs/guide.html](docs/guide.html). 브라우저로 열어 보세요. PowerShell 여는 법부터 설치, 처음 설정, 도면 요청법, 검사와 빨간 원, PDF 수정 루프, 설정 화면, 문제 해결까지 순서대로 나옵니다. 터미널이 처음인 사람도 따라 할 수 있게 썼습니다.
 
 > A Claude Code skill that drafts machining drawings from SolidWorks parts (read-only), in your own template and dimensioning style, checks for missing dimensions and non-machinable internal corners, prints a PDF, and applies only the changes you mark up on that PDF. Korean-first; English summary at the end.
 
