@@ -63,7 +63,8 @@ check("comments kept", "# 수량 표기" in after and "# mixed에서 한쪽에 �
 check("rules body untouched", after.split("\n---", 2)[-1] == before.split("\n---", 2)[-1])
 check("backup holds the previous file", open(b, encoding="utf-8").read() == before)
 for k, bad in (("max_stack", 50), ("dim_style", "ordinate"), ("pcd_format", "PCD {d}"), ("sheet_order", ["B5"]),
-               ("output_dir", 'a"b'), ("scales", "0:1"), ("template", r"C:\nope\x.drwdot"), ("text_height_mm", "abc")):
+               ("output_dir", 'a"b'), ("scales", "0:1"), ("template", r"C:\nope\x.drwdot"), ("text_height_mm", "abc"),
+               ("depth_prefix", "  "), ("word_thru", "")):
     _, e = P.save({k: bad})
     check("rejects %s=%r" % (k, bad), k in e, e)
 check("rejected values leave the file alone", open(J.PREFS, encoding="utf-8").read() == after)

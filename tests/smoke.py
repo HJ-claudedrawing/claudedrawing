@@ -1,11 +1,13 @@
 """End-to-end smoke test (needs SolidWorks). About 5 minutes.
 
-    python tests/smoke.py [--fresh-home]
+    python tests/smoke.py [--fresh-home [--notation]]
 
 --fresh-home runs with an empty user profile folder for the skill (no preferences.md, no template
 cache), like a first install. Outputs go to %TEMP%/claudedrawing/smoke_out; the user's preferences,
 parts and SolidWorks session are not touched. With --fresh-home a login profile is written there and the
 title block's empty 제도 field must show its name.
+--notation (with --fresh-home) first sets another callout notation in that profile (6-Ø6.6 THRU, DEPTH 10,
+PCD Ø80 / 60°): every check below must still pass, because the notation changes no number and no edge.
 Checks: demo parts match their spec volume; bracket and flange drawings build with 0 MISMATCH,
 0 layout issues, 0 missing in coverage; CNC check finds the 4 sharp corners + 4 R0.5 corners, using the
 geometry the survey cached, with the same result as a fresh read;
@@ -39,6 +41,11 @@ if "--fresh-home" in sys.argv:
     # a login profile: the title block's empty '제도' field takes this name (drawlib.title)
     os.makedirs(os.path.join(home, ".claude", "claudedrawing"))
     json.dump({"name": "SmokeTester", "dept": "QA"}, open(os.path.join(home, ".claude", "claudedrawing", "profile.json"), "w"))
+NOTATION = {}
+if "--notation" in sys.argv:
+    if "--fresh-home" not in sys.argv:
+        raise SystemExit("--notation needs --fresh-home (it changes the preferences)")
+    NOTATION = {"qty_format": "{n}-", "word_thru": "THRU", "word_tap": "TAP", "depth_prefix": "DEPTH ", "pcd_format": "PCD Ø{d} / {a}°"}
 results = []
 
 
@@ -57,6 +64,8 @@ def check(name, cond, detail=""):
 
 
 shutil.rmtree(OUT, ignore_errors=True)
+for k, v in NOTATION.items():                                # through the same path as the settings page / CLI
+    run(os.path.join(S, "app.py"), "set", k, v)
 print(run(os.path.join(ROOT, "examples", "make_demo_parts.py"), PARTS)[-400:])
 sys.path.insert(0, S)
 import pdfout
@@ -83,6 +92,11 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     off = [(i_["name"], i_["box"]) for i_ in inv_["items"] if i_.get("box") and i_["type"] == "note"
            and not (0 <= i_["box"][0] and i_["box"][2] <= sw_ and 0 <= i_["box"][1] and i_["box"][3] <= sh_)]
     check(part + " every note on the sheet", not off, str(off)[:200])
+    if NOTATION:
+        calls = [" ".join(str(x or "") for x in i_["text"].values()) for i_ in inv_["items"] if i_["type"] == "dim" and i_.get("dim_type") == 6]
+        old_words = [c for c in calls if re.search(r"관통|\bDP |P\.C\.D|\d+x ", c)]
+        check(part + " callouts written in the test notation", calls and not old_words and any("THRU" in c for c in calls),
+              str(old_words or calls)[:200])
     nb = [i_["box"] for i_ in inv_["items"] if i_["type"] == "note" and str(i_.get("text") or "").startswith("주석")]
     ml = re.findall(r"NOTES block (\d+) x (\d+) mm", open(os.path.join(work, "build.log"), encoding="utf-8").read())
     check(part + " notes block measured after its text height was set",
@@ -115,7 +129,7 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
         S_ = json.load(open(os.path.join(work, "survey.json"), encoding="utf-8"))
         I_ = json.load(open(os.path.join(work, "inventory.json"), encoding="utf-8"))
         I_["items"] = [i for i in I_["items"] if not (i["type"] == "dim" and i.get("dim_type") == 5 and abs(i["value"] - 5) < 0.01)]
-        miss = [p["id"] for f in covmod.check(S_, I_, [], {})["fillets"] for p in f["places"] if p["status"] == "missing"]
+        miss = [p["id"] for f in covmod.check(S_, I_, [], NOTATION)["fillets"] for p in f["places"] if p["status"] == "missing"]
         check("coverage catches a removed fillet callout", len(miss) == 2, str(miss))
         bracket_work, bracket_pdf, bracket_drw, bracket_rep = work, rep["pdf"], rep["drawing"], rep
     else:

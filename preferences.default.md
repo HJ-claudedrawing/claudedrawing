@@ -4,9 +4,9 @@
 
 output_dir: "{part_dir}"            # 도면 저장 폴더. {part_dir}=파트가 있는 폴더, {part}=파트 이름
 drawing_name: "{part}_claudedrawing_v{n}"   # 파일 이름 규칙. {n}=버전(자동 증가)
-template: auto                      # auto = SolidWorks 설정의 템플릿 폴더에서 고름. 특정 파일을 쓰려면 전체 경로
-template_keyword: ""                # 템플릿이 여러 개일 때 이름에 이 글자가 든 것을 우선 (예: "한_")
-sheet_order: [A3, A2, A1, A0]       # 뷰가 들어가는 가장 작은 시트를 고른다
+template: auto                      # 도면 템플릿 파일의 전체 경로(설정 화면에서 템플릿 폴더의 파일을 고름). auto = 아래 두 값으로 고름
+template_keyword: ""                # template: auto일 때만: 이름에 이 글자가 든 템플릿을 우선 (예: "한_")
+sheet_order: [A3, A2, A1, A0]       # template: auto일 때만: 뷰가 들어가는 가장 작은 시트를 고른다
 scales: [1, 0.5, 2, 0.2, 5, 0.1]    # 주 척도 후보 (1 = 1:1, 0.5 = 1:2, 2 = 2:1)
 
 dim_style: mixed                    # mixed = 데이텀 기준 + 가까운 쪽으로 나눠 배치, 한쪽 최대 max_stack개, 넘치면 직렬 (기본)

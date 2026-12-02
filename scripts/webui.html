@@ -104,6 +104,16 @@ input.bad{border-color:var(--bad)}
 .seg button{border:0;border-left:1px solid var(--line);background:var(--panel);padding:0 14px;height:32px;cursor:pointer;color:var(--muted);font-family:var(--mono);font-size:12.5px}
 .seg button:first-child{border-left:0}
 .seg button.on{background:var(--accent);color:var(--accent-ink)}
+.tpls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tpl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;
+  background:var(--panel);color:var(--ink);cursor:pointer;text-align:left;font:inherit}
+.tpl:hover{border-color:var(--accent-line)}
+.tpl.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 2px var(--accent-soft)}
+.tpl b{font-family:var(--mono);font-size:13px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpl small{color:var(--muted);font-size:11.5px;line-height:1.4}
+.tpl.on small{color:var(--accent)}
+.tpl.auto{grid-column:1/-1}
+@media (max-width:520px){.tpls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .switch{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none;padding-top:4px}
 .switch input{position:absolute;opacity:0;pointer-events:none}
 .switch .tr{width:38px;height:22px;border-radius:999px;background:var(--line);position:relative;transition:background .15s}
@@ -442,13 +452,6 @@ function control(r){
       const inp = el("input", {type:"number", step:"0.1", min:ex.min, max:ex.max, value:v, oninput: e => set(e.target.value === "" ? "" : Number(e.target.value))});
       return inp;
     }
-    case "sizes": {
-      const cur = Array.isArray(v) ? v : [];
-      const all = ["A4","A3","A2","A1","A0"];
-      return el("div", {}, el("div", {class:"seg"}, all.map(sz => el("button", {type:"button", class: cur.includes(sz) ? "on" : "",
-        "aria-pressed": cur.includes(sz) ? "true" : "false",
-        onclick: () => { const n = cur.includes(sz) ? cur.filter(x => x !== sz) : all.filter(x => cur.includes(x) || x === sz); if (n.length) set(n, true); }}, sz))));
-    }
     case "scales": {
       const inp = el("input", {type:"text", value: Array.isArray(v) ? v.map(ratio).join(", ") : String(v)});
       const chips = el("div", {class:"chips"}, (Array.isArray(v) ? v : []).map((x,i) => el("span", {}, (i+1) + ". " + ratio(x))));
@@ -460,16 +463,30 @@ function control(r){
       return el("input", {type:"text", value: Array.isArray(v) ? v.join(", ") : v,
         oninput: e => set(e.target.value.split(/[,\s]+/).filter(Boolean).map(s => s.toUpperCase()))});
     case "template": {
-      const files = (S.templates && S.templates.files) || [];
+      // one picker for template + sheet size: the drawing templates in SolidWorks' template folders that carry a
+      // sheet size in their name (영_A1 ... 한_A3); 'auto' keeps the old keyword + sheet_order choice
+      const all = (S.templates && S.templates.files) || [];
+      const sized = all.filter(f => f.size);
+      const files = (sized.length ? sized : all).slice().sort((a, b) => a.name.localeCompare(b.name, "ko"));
       const isAuto = String(v).toLowerCase() === "auto";
-      const known = files.some(f => f.path === v);
-      const sel = el("select", {onchange: e => { if (e.target.value === "__custom") { set("", true); } else set(e.target.value, true); }},
-        el("option", {value:"auto", selected: isAuto}, "auto (SolidWorks 템플릿 폴더에서 자동)"),
-        files.map(f => el("option", {value:f.path, selected: f.path === v}, f.name + (f.size ? "  ·  " + f.size : "") + (f.keyword ? "  ·  우선" : ""))),
-        el("option", {value:"__custom", selected: !isAuto && !known}, "직접 입력…"));
-      const box = el("div", {}, sel);
-      if (!isAuto && !known) box.append(el("input", {type:"text", value:v, placeholder:"C:\\...\\템플릿.drwdot", style:"margin-top:6px", oninput: e => set(e.target.value)}));
-      return box;
+      const eq = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+      const base = n => String(n).split(/[\\/]/).pop().replace(/\.drwdot$/i, "");
+      const kw = String(draft.template_keyword || ""), order = Array.isArray(draft.sheet_order) ? draft.sheet_order : [];
+      const pool = files.filter(f => kw && f.name.includes(kw));
+      const auto = (pool.length ? pool : files).filter(f => order.includes(f.size));
+      const autoTxt = auto.length === 1 ? "지금 값이면 " + base(auto[0].name) + "을 씀"
+        : (kw ? "이름에 '" + kw + "'가 든 것 중 " : "") + (order.length ? order.join(" → ") + " 순으로 " : "") + "뷰가 들어가는 가장 작은 시트";
+      const tile = (val, name, sub, cls) => {
+        const on = val === "auto" ? isAuto : !isAuto && eq(val, v);
+        return el("button", {type:"button", class:"tpl" + (cls ? " " + cls : "") + (on ? " on" : ""), "aria-pressed": on ? "true" : "false",
+          "data-path": val, onclick: () => set(val, true)}, el("b", {}, name), el("small", {}, sub));
+      };
+      const known = files.some(f => eq(f.path, v));
+      if (!files.length && isAuto) return el("div", {class:"tpls"}, tile("auto", "자동", "SolidWorks 템플릿 폴더에 도면 템플릿이 없음", "auto"));
+      return el("div", {class:"tpls"},
+        files.map(f => tile(f.path, base(f.name), f.size ? f.size + " 시트" : "시트 크기 모름")),
+        !isAuto && !known && v ? tile(v, base(v), "목록에 없는 파일", "auto") : null,
+        tile("auto", "자동", autoTxt, "auto"));
     }
     case "raw":
       return el("input", {type:"text", value: Array.isArray(v) ? "[" + v.join(", ") + "]" : String(v), class:"mono", oninput: e => set(e.target.value)});
@@ -484,7 +501,7 @@ function markRow(k){
 }
 function renderRows(){
   const groups = {};
-  for (const r of S.rows){ if (r.kind === "enum") continue; (groups[r.group] ||= []).push(r); }
+  for (const r of S.rows){ if (r.kind === "enum" || (r.extra || {}).hidden) continue; (groups[r.group] ||= []).push(r); }
   document.querySelectorAll(".rows").forEach(b => b.textContent = "");
   $("#card-기타").hidden = !groups["기타"];
   for (const [g, rows] of Object.entries(groups)){

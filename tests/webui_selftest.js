@@ -36,11 +36,16 @@
     // scales text
     const sc = q('.row[data-key="scales"] input'); sc.value = "1:1, 1:2, 5:1"; fire(sc, "input");
     ok("scales parse", JSON.stringify(draft.scales) === "[1,0.5,5]", JSON.stringify(draft.scales));
-    // sheet size toggles
-    const had = draft.sheet_order.includes("A2"), ORD = ["A4", "A3", "A2", "A1", "A0"];
-    [...document.querySelectorAll('.row[data-key="sheet_order"] .seg button')].find(b => b.textContent === "A2").click();
-    ok("sheet toggle keeps small->large order", draft.sheet_order.includes("A2") !== had &&
-       JSON.stringify(draft.sheet_order) === JSON.stringify(ORD.filter(x => draft.sheet_order.includes(x))), JSON.stringify(draft.sheet_order));
+    // template picker: the keyword and sheet-size rows are folded into it
+    ok("keyword/sheet rows hidden", !q('.row[data-key="sheet_order"]') && !q('.row[data-key="template_keyword"]'));
+    const tiles = [...document.querySelectorAll('.row[data-key="template"] .tpl')];
+    ok("auto tile", tiles.some(b => b.dataset.path === "auto" && b.classList.contains("on")));
+    const pick = tiles.find(b => b.dataset.path !== "auto");
+    if (pick) {
+      pick.click();
+      const on = q('.row[data-key="template"] .tpl.on');
+      ok("template tile picks the file", draft.template === pick.dataset.path && on && on.dataset.path === pick.dataset.path, draft.template);
+    }
     // qty format updates the sample live
     const qf = q('.row[data-key="qty_format"] input'); qf.value = "{n}-"; fire(qf, "input");
     ok("sample follows qty_format", q("#sample").textContent.includes("8-Ø4.5"), q("#sample").textContent);
@@ -56,8 +61,9 @@
     ok("saved", await until(() => q("#toast").textContent.includes("저장했습니다")), q("#toast").textContent);
     st = await state();
     const v = k => st.rows.find(r => r.key === k).value;
-    ok("saved values", v("dim_style") === "chain" && v("max_stack") === 4 && v("datum_symbols") === false && JSON.stringify(v("scales")) === "[1,0.5,5]" && v("qty_format") === "{n}-",
-       JSON.stringify([v("dim_style"), v("max_stack"), v("datum_symbols"), v("scales"), v("qty_format")]));
+    ok("saved values", v("dim_style") === "chain" && v("max_stack") === 4 && v("datum_symbols") === false && JSON.stringify(v("scales")) === "[1,0.5,5]" && v("qty_format") === "{n}-"
+       && (!pick || v("template") === pick.dataset.path),
+       JSON.stringify([v("dim_style"), v("max_stack"), v("datum_symbols"), v("scales"), v("qty_format"), v("template")]));
     ok("bar hidden after save", await until(() => !q("#savebar").classList.contains("show")));
     // reset one row to default
     q('.row[data-key="max_stack"] .iconbtn').click();

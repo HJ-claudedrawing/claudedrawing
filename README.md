@@ -113,7 +113,8 @@ scripts/app.py           login, settings(로컬 설정 화면 = webui.html), doc
 scripts/prefs_io.py      preferences.md 읽기·쓰기(주석 유지), 백업, 내보내기·가져오기, 프로필
 bin/                     claudedrawing.cmd (Windows), claudedrawing (Git Bash)
 tests/                   smoke.py (전체 흐름), fake_markup.py (사용자 표시 흉내),
-                         app_test.py (설정 파일·서버), webui_test.py (헤드리스 Edge로 설정 화면 클릭 시험)
+                         app_test.py (설정 파일·서버), webui_test.py (헤드리스 Edge로 설정 화면 클릭 시험),
+                         notation_test.py (주기 표기를 바꿔도 누락 검사 결과가 같은지)
 ```
 
 ## 점검
@@ -122,6 +123,8 @@ tests/                   smoke.py (전체 흐름), fake_markup.py (사용자 표
 python tests\smoke.py      # 데모 파트 생성 → 도면 → 검사 → 표시 → v2 → 비교 (SolidWorks 필요, 약 10분)
 python tests\app_test.py   # 설정 파일 읽기·쓰기, 백업, 가져오기, 설정 화면 서버 (SolidWorks 불필요, 수 초)
 python tests\webui_test.py # 설정 화면을 헤드리스 Edge로 눌러 보는 시험 (Edge 또는 Chrome 필요, 약 30초)
+python tests\notation_test.py           # 주기 표기 5가지로 누락 검사 결과 비교 (SolidWorks 불필요, 수 초)
+python tests\smoke.py --fresh-home --notation   # 다른 주기 표기(6-Ø6.6 THRU, PCD Ø80 / 60°)로 전체 흐름
 ```
 
 ## 한계

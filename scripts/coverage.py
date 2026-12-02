@@ -7,6 +7,8 @@ optional <work>/waivers.json: [{"what": "plane z 24.6", "reason": "주석 5"}, {
 
 Checks
  1. hole sets: callout quantity per diameter = holes found; text has 관통 / DP n / ⌴ / P.C.D as needed.
+    All callout words are read in the user's notation (preferences qty_format, word_thru, word_tap,
+    depth_prefix, pcd_format; see Notation), so changing the notation never changes the result
     A tapped hole (the survey sees its tap drill, e.g. Ø10.5 for M12x1.5) is called out by a leader note
     'Nx M12x1.5 탭 ...' attached to its edge instead of a diameter dimension
  2. positions: on each axis, every plane position (outer faces, steps, pocket walls and floors) and
@@ -67,9 +69,94 @@ def _cands(ent, i, view):
     return []
 
 
-def _hole_n(text1):
-    m = re.match(r"\s*(\d+)\s*[xX×]", text1 or "")
-    return int(m.group(1)) if m else 1
+DEFAULT_NOTATION = {"qty_format": "{n}x ", "depth_prefix": "DP ", "word_thru": "관통", "word_tap": "탭",
+                    "pcd_format": "P.C.D: Ø{d}, {a}°"}
+
+
+def _lit(s):
+    """literal text as a pattern; any run of spaces (or none) may stand between its words"""
+    return r"\s*".join(re.escape(w) for w in str(s).split())
+
+
+def _qty_re(fmt):
+    """'{n}x ' -> (\\d+)\\s*[xX×];  '{n}-' -> (\\d+)\\s*-;  '({n})' -> \\(\\s*(\\d+)\\s*\\)"""
+    pre, _, post = str(fmt).partition("{n}")
+    pre, post = pre.strip(), post.strip()
+    if not pre and not post:                                # bare number: only right before Ø or a thread size
+        return r"(\d+)\s*(?=Ø|<MOD-DIAM>|M\d)"
+    tail = "[xX×]" if post.lower() in ("x", "×") else _lit(post)
+    return (_lit(pre) + r"\s*" if pre else "") + r"(\d+)" + (r"\s*" + tail if post else "")
+
+
+def _pcd_re(fmt):
+    """pcd_format with {d} / {a} as number groups, e.g. 'P.C.D: Ø{d}, {a}°' or 'PCD Ø{d} / {a}°'"""
+    parts = []
+    for tok in re.split(r"(\{d\}|\{a\})", str(fmt)):
+        if tok in ("{d}", "{a}"):
+            parts.append(r"(?P<%s>\d+(?:\.\d+)?)" % tok[1])
+        elif tok.strip():
+            parts.append(_lit(tok))
+    return r"\s*".join(parts)
+
+
+class Notation:
+    """How this user's callouts are written (preferences: qty_format, depth_prefix, word_thru, word_tap, pcd_format),
+    turned back into patterns so the check reads exactly what drawlib wrote. Changing the notation changes only
+    words and symbols, never numbers or the edges a callout points at, so the coverage result must not change.
+    The shipped default notation is always accepted as well (an old-style callout still counts)."""
+
+    def __init__(self, prefs=None):
+        p = dict(DEFAULT_NOTATION)
+        p.update({k: v for k, v in (prefs or {}).items() if k in DEFAULT_NOTATION and v is not None})
+        both = lambda k, f: list(dict.fromkeys([f(p[k]), f(DEFAULT_NOTATION[k])]))
+        self.qty = both("qty_format", _qty_re)
+        self.pcd = both("pcd_format", _pcd_re)
+        # loose form, as before: the format's leading word ('P.C.D', 'PCD') followed somewhere by the diameter
+        self.pcd_words = [w for w in dict.fromkeys(str(f).split("{d}")[0].strip().rstrip(" :Ø,").strip()
+                                                   for f in (p["pcd_format"], DEFAULT_NOTATION["pcd_format"])) if w]
+        dp = str(p["depth_prefix"]).strip()
+        self.depth_words = list(dict.fromkeys([w for w in (dp, "DP") if w]))
+        self.depth_re = r"(?:%s)\s*(\d+(?:\.\d+)?)" % "|".join(_lit(w) for w in self.depth_words)
+        self.thru = str(p["word_thru"]).strip() or DEFAULT_NOTATION["word_thru"]
+        self.tap = str(p["word_tap"]).strip() or DEFAULT_NOTATION["word_tap"]
+        self.depth_word = dp
+
+    def count(self, text1):
+        """quantity at the start of a callout ('8x Ø4.5' / '8-Ø4.5' -> 8), 1 when it has none"""
+        for q in self.qty:
+            m = re.match(r"\s*" + q, text1 or "")
+            if m:
+                return int(m.group(1))
+        return 1
+
+    def counts(self, text):
+        """every quantity anywhere in the text ('R5 / 6x 포켓' -> [6])"""
+        out = []
+        for q in self.qty:
+            out += [int(x) for x in re.findall(q, text or "")]
+        return out
+
+    def pcd_values(self, text):
+        """P.C.D diameter candidates in a callout (text with Ø / °), or None when the callout states no P.C.D"""
+        for r in self.pcd:
+            m = re.search(r, text or "")
+            if m:
+                return [float(m.group("d"))]
+        for w in self.pcd_words:
+            if w in (text or ""):
+                return [float(x) for x in re.findall(r"\d+(?:\.\d+)?", text.split(w, 1)[1])]
+        return None
+
+    def has_depth(self, text, depth):
+        """the depth word (DP / the user's depth_prefix) and the depth value are in the callout"""
+        num = _num(depth)
+        if not self.depth_word:                             # depth_prefix "" : the number alone states the depth
+            return num in text
+        return any(w in text for w in self.depth_words) and num in text
+
+
+def _hole_n(text1, notation=None):
+    return (notation or Notation()).count(text1)
 
 
 def _part(t, k):
@@ -113,14 +200,15 @@ def _general_rules(items):
     return le, eq
 
 
-def _quantities(it):
-    """'Nx' numbers in an annotation: (prefix / first-line number or 1, every Nx anywhere in the text)"""
+def _quantities(it, notation=None):
+    """'Nx' numbers in an annotation (in the user's qty_format): (prefix / first-line number or 1, every one in the text)"""
+    N = notation or Notation()
     t = it.get("text")
     first = (_part(t, 1) if isinstance(t, dict) else _text(it).split("\n")[0]) or ""
-    return _hole_n(first), [int(x) for x in re.findall(r"(\d+)\s*[xX×]", _text(it))]
+    return N.count(first), N.counts(_text(it))
 
 
-def feature_places(feats, items, kind, waived, views=None):
+def feature_places(feats, items, kind, waived, views=None, notation=None):
     """Every place (chain of faces) of every FeatureManager fillet / chamfer feature must be called out:
       direct  - an R (fillet) / C or size (chamfer) annotation is attached to an edge of that place
       count   - an 'Nx' annotation on a place covers N places of the same size, side and direction:
@@ -173,7 +261,7 @@ def feature_places(feats, items, kind, waived, views=None):
                     direct.append((p, c, vals, f, it))
                     break
     for p0, c0, vals0, f0, it in direct:
-        n, ns = _quantities(it)
+        n, ns = _quantities(it, notation)
         seeds = sum(1 for c in f0["chains"] if c["via"] == [f0["name"]])
         total = len(f0["chains"])
         if seeds and total > seeds and any(k * seeds == total for k in ns):     # 'Nx' = pattern instances
@@ -205,6 +293,7 @@ def feature_places(feats, items, kind, waived, views=None):
 
 def check(S, I, waivers=(), prefs=None):
     prefs = prefs or {}
+    N = Notation(prefs)
     views = {v["name"]: v for v in I["views"]}
     dims = [it for it in I["items"] if it["type"] == "dim"]
     notes = [it for it in I["items"] if it["type"] == "note" and not (views.get(it["view"], {}).get("sheet") and it.get("linked"))]
@@ -221,14 +310,13 @@ def check(S, I, waivers=(), prefs=None):
         if d.get("dim_type") != 6 and not _part(d["text"], 1).count("<MOD-DIAM>"):
             continue
         arc = next((e for e in d["entities"] if e.get("kind") == "arc"), None)
-        callouts.append({"d": d, "arc": arc, "n": _hole_n(_part(d["text"], 1)), "dia": d["value"]})
-    tap_word = prefs.get("word_tap", "탭")
+        callouts.append({"d": d, "arc": arc, "n": N.count(_part(d["text"], 1)), "dia": d["value"]})
     for nt in notes:                                         # tap notes: 'Nx M12x1.5 탭 관통' on the hole's edge
         first = str(nt.get("text") or "").splitlines()[0] if nt.get("text") else ""
-        if not re.search(r"(^|[^A-Za-z])M\d", first) or tap_word not in first:
+        if not re.search(r"(^|[^A-Za-z])M\d", first) or N.tap not in first:
             continue
         arc = next((e for e in nt.get("entities", []) if e.get("kind") == "arc"), None)
-        callouts.append({"d": nt, "arc": arc, "n": _hole_n(first), "dia": None, "tap": True})
+        callouts.append({"d": nt, "arc": arc, "n": N.count(first), "dia": None, "tap": True})
     pcd_sets = set()
     for si, hs in enumerate(S["hole_sets"]):
         g = hs["sig"]
@@ -251,21 +339,21 @@ def check(S, I, waivers=(), prefs=None):
         if n_called != hs["count"]:
             problems.append("callout quantity %d, part has %d" % (n_called, hs["count"]))
         for c in mine:
-            full = _text(c["d"]).replace("Ø", "<MOD-DIAM>")
-            if g["thru"] and prefs.get("word_thru", "관통") not in full:
-                problems.append("'%s' missing (thru hole)" % prefs.get("word_thru", "관통"))
-            if not g["thru"] and g.get("depth") and ("DP" not in full or _num(g["depth"]) not in full):
-                problems.append("depth DP %s missing" % _num(g["depth"]))
+            plain = _text(c["d"])
+            full = plain.replace("Ø", "<MOD-DIAM>")
+            if g["thru"] and N.thru not in full:
+                problems.append("'%s' missing (thru hole)" % N.thru)
+            if not g["thru"] and g.get("depth") and not N.has_depth(full, g["depth"]):
+                problems.append("depth %s%s missing" % (N.depth_word + " " if N.depth_word else "", _num(g["depth"])))
             if g.get("cbore") and ("<HOLE-SPOT>" not in full or _num(g["cbore"][0]) not in full or _num(g["cbore"][1]) not in full):
                 problems.append("counterbore Ø%s ↧ %s missing" % (_num(g["cbore"][0]), _num(g["cbore"][1])))
             if g.get("cbore_far") and "양면" not in full and "<HOLE-SPOT>" not in full:
                 problems.append("far-side counterbore not stated")
             pat = hs.get("pattern")
-            if pat and "P.C.D" in full:
+            pcd = N.pcd_values(plain) if pat else None
+            if pcd is not None:
                 pcd_sets.add(si)
-                after = full.split("P.C.D", 1)[1]
-                nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", after)]
-                if not any(abs(x - pat["pcd"]) < 0.02 for x in nums):
+                if not any(abs(x - pat["pcd"]) < 0.02 for x in pcd):
                     problems.append("P.C.D value Ø%s not in callout" % _num(round(pat["pcd"], 3)))
         tag = "%dx Ø%s %s" % (hs["count"], _num(g["dia"]), "관통" if g["thru"] else "DP %s" % _num(g["depth"]))
         if problems and tag in waived:
@@ -306,7 +394,7 @@ def check(S, I, waivers=(), prefs=None):
     for it in I["items"]:                                   # 'DP n' on a pocket / hole note: floor = edge level - n
         txt = it.get("text")
         txt = " ".join(str(x or "") for x in txt.values()) if isinstance(txt, dict) else str(txt or "")
-        m = re.search(r"DP\s*([\d.]+)", txt)
+        m = re.search(N.depth_re, txt)
         v = views.get(it.get("view"), {})
         if not m or not v.get("R"):
             continue
@@ -407,7 +495,7 @@ def check(S, I, waivers=(), prefs=None):
 
     # ---------------------------------------------------------------- 4. FeatureManager fillets / chamfers, per place
     for kind in ("fillet", "chamfer"):
-        res = feature_places(S.get(kind + "_features", []), I["items"], kind, waived, views)
+        res = feature_places(S.get(kind + "_features", []), I["items"], kind, waived, views, N)
         report[kind + "s"] = res
         missing += sum(c["status"] == "missing" for f in res for c in f["places"])
 

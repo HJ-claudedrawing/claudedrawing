@@ -84,6 +84,8 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
 - 치수는 `D.positions(...)`로 넣는다. 데이텀에서 시작하고, `dim_style`을 따른다.
 - 크기는 `D.dim`, 구멍은 `D.hole_call`, 스케치 R은 `D.radius_call`, **필렛·모따기 피처는 `D.fillet_call` / `D.chamfer_call`**(곳 id로 지정), 탭은 `D.tap_call`, 데이텀은 `D.datum_tag`으로 넣는다.
 - 주기 형식은 `references/callouts.md`와 선호 설정을 따른다.
+  - `DP`, `관통`, `8x` 같은 표기 글자를 build.py에 직접 쓰지 않는다. `hole_call`·`tap_call`·`fillet_call`을 쓰거나, `lnote`·`below=` 글에는 `D.prefs["depth_prefix"]` 같은 설정 값을 넣는다.
+  - 그래야 사용자가 표기를 바꿔도 도면이 같은 표기로 나온다. 누락 검사도 설정의 표기로 읽으므로 표기를 바꿔도 결과가 같다.
 - 표제란은 `D.title({...}, scale="1:1")`로 채운다. 파트가 아니라 도면 속성에 쓴다.
 - 큰 파트를 여러 장에 나눌 때는 `Drawing(job, sheets=N)`과 `D.goto(k)`를 쓴다(`references/drawlib-api.md` "여러 장"). 단면의 부모 뷰는 같은 시트에 있어야 하므로, 단면만 모은 시트에는 작은 위치도를 놓고 거기서 자른다.
 - 주석 블록은 `D.notes([...])`, 저장은 `D.save()`로 한다.

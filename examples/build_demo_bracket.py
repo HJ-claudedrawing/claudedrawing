@@ -80,10 +80,13 @@ D.dim(T, P2L, P2R, (ST((74, 0, 0))[0], ST((0, 39, 0))[1]), "P2 18", "h", 18, tex
 D.dim(T, P2B, P2T, (ST((84, 0, 0))[0], ST((0, 34, 0))[1]), "P2 18", "v", 18)
 D.dim(T, SLL, SLR, (ST((75, 0, 0))[0], ST((0, 64, 0))[1]), "slot 14", "h", 14, text_at=True)
 D.dim(T, SLB, SLT, (ST((92, 0, 0))[0], ST((0, 56, 0))[1]), "slot 8", "v", 8)
-D.radius_call(T, D.A(T, 6, x=59, y=54), (ST((50, 0, 0))[0], ST((0, 47, 0))[1]), 4, 6, below="포켓 DP 10")
-D.lnote(T, P2T, "포켓 DP 8", (ST((70, 0, 0))[0] + 2, ST((0, 48, 0))[1]), "P2 depth")
-D.radius_call(T, D.A(T, 0.5, x=85.5, y=59.5), (ST((100, 0, 0))[0], yt1 + 8), 4, 0.5, below="슬롯 DP 6")
-D.hole_call(T, c["h3"], (ST((107.5, 0, 0))[0] + 14, yt0 - 8), 4, 6.6)
+DP = D.prefs.get("depth_prefix", "DP ")                     # the user's depth word, like hole_call / tap_call use
+D.radius_call(T, D.A(T, 6, x=59, y=54), (ST((50, 0, 0))[0], ST((0, 47, 0))[1]), 4, 6, below="포켓 %s10" % DP)
+# inside the 18 mm pocket: the leader already points at the pocket, so only the depth (room for 'DEPTH 8' too)
+D.lnote(T, P2T, "%s8" % DP, (ST((70, 0, 0))[0] + 2, ST((0, 48, 0))[1]), "P2 depth")
+D.radius_call(T, D.A(T, 0.5, x=85.5, y=59.5), (ST((100, 0, 0))[0], yt1 + 8), 4, 0.5, below="슬롯 %s6" % DP)
+# text centre 18 mm right of the hole: clear of the 107.5 extension line also with a longer notation ('4-Ø6.6 THRU')
+D.hole_call(T, c["h3"], (ST((107.5, 0, 0))[0] + 18, yt0 - 8), 4, 6.6)
 D.hole_call(T, c["cb1"], (ST((42, 0, 0))[0], ST((0, 30, 0))[1]), 2, 5.5, cbore=(9.5, 5.4))   # text inside pocket P1
 D.radius_call(T, D.A(T, 5, x=5, y=75), (ST((-12, 0, 0))[0], ST((0, 86, 0))[1]), 2, 5)
 

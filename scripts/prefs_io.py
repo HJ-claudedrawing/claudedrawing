@@ -29,9 +29,10 @@ SCHEMA = [
     # group, key, label, kind, extra
     ("파일·시트", "output_dir", "저장 폴더", "path", {"hint": "{part_dir} = 파트가 있는 폴더, {part} = 파트 이름"}),
     ("파일·시트", "drawing_name", "파일 이름 규칙", "text", {"hint": "{part}, {n}(버전)을 꼭 넣는다", "must": ["{part}", "{n}"]}),
-    ("파일·시트", "template", "도면 템플릿", "template", {"hint": "auto = SolidWorks 설정의 템플릿 폴더에서 고름"}),
-    ("파일·시트", "template_keyword", "템플릿 우선 글자", "text", {"hint": "이름에 이 글자가 든 템플릿을 먼저 고름 (예: 한_)"}),
-    ("파일·시트", "sheet_order", "시트 크기", "sizes", {"hint": "고른 크기 중 뷰가 들어가는 가장 작은 시트를 씀"}),
+    ("파일·시트", "template", "도면 템플릿", "template", {"hint": "SolidWorks 템플릿 폴더의 도면 템플릿. 고른 파일의 시트 크기와 표제란을 그대로 씀"}),
+    # only used when template is auto; the page folds them into the template picker (hidden rows), CLI get/set still work
+    ("파일·시트", "template_keyword", "템플릿 우선 글자", "text", {"hidden": True, "hint": "template: auto일 때만 씀"}),
+    ("파일·시트", "sheet_order", "시트 크기", "sizes", {"hidden": True, "hint": "template: auto일 때만 씀"}),
     ("파일·시트", "scales", "척도 후보", "scales", {"hint": "앞쪽부터 시도 (1:2 = 축소, 2:1 = 확대)"}),
     ("치수", "dim_style", "치수 방식", "enum", {"choices": ["mixed", "baseline", "chain"]}),
     ("치수", "max_stack", "한쪽 최대 단수", "int", {"min": 1, "max": 8, "hint": "혼합 방식에서 한쪽에 쌓는 병렬 치수 수"}),
@@ -39,9 +40,9 @@ SCHEMA = [
     ("치수", "datum_letters", "데이텀 글자", "letters", {"hint": "순서대로 붙임"}),
     ("치수", "text_height_mm", "글자 높이 (mm)", "float", {"min": 1.8, "max": 7}),
     ("주기 표기", "qty_format", "수량 표기", "text", {"hint": "{n} = 개수. 끝의 공백까지 그대로 씀", "must": ["{n}"]}),
-    ("주기 표기", "word_thru", "관통", "text", {}),
-    ("주기 표기", "word_tap", "탭", "text", {}),
-    ("주기 표기", "depth_prefix", "깊이 앞말", "text", {"hint": "끝의 공백까지 그대로 씀"}),
+    ("주기 표기", "word_thru", "관통", "text", {"nonempty": True}),
+    ("주기 표기", "word_tap", "탭", "text", {"nonempty": True}),
+    ("주기 표기", "depth_prefix", "깊이 앞말", "text", {"nonempty": True, "hint": "끝의 공백까지 그대로 씀. 비우면 깊이 숫자를 알아볼 수 없어 비울 수 없음"}),
     ("주기 표기", "pcd_format", "P.C.D 표기", "text", {"hint": "{d} = 지름, {a} = 피치각", "must": ["{d}", "{a}"]}),
     ("CNC 검사", "min_tool_radius_mm", "최소 공구 R (mm)", "float", {"min": 0.1, "max": 20}),
     ("CNC 검사", "max_depth_per_tool_dia", "깊이 / 공구 지름", "float", {"min": 1, "max": 20}),
@@ -160,6 +161,8 @@ def validate(key, value):
         for m in extra.get("must", []):
             if m not in v:
                 return None, "%s 가 들어가야 합니다" % m
+        if extra.get("nonempty") and not v.strip():
+            return None, "비워 둘 수 없습니다"
         if kind == "template" and v.lower() != "auto" and not os.path.isfile(v):
             return None, "파일이 없습니다: %s" % v
         return v, None

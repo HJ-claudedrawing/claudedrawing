@@ -319,8 +319,8 @@ P.C.D: Ø70, 120°</span><span class="callout">4x R5</span>
 <div class="tw"><table>
 <tr><th>값</th><th>뜻</th><th>기본값</th></tr>
 <tr><td><code>output_dir</code></td><td>도면 저장 폴더. <code>{part_dir}</code> = 파트가 있는 폴더, <code>{part}</code> = 파트 이름</td><td><code>{part_dir}</code></td></tr>
-<tr><td><code>template_keyword</code></td><td>템플릿이 여러 개일 때 이름에 이 글자가 든 것을 먼저 고름 (예: <code>한_</code>)</td><td>비어 있음</td></tr>
-<tr><td><code>sheet_order</code></td><td>쓸 시트 크기. 뷰가 들어가는 가장 작은 것을 고름</td><td>A3, A2, A1, A0</td></tr>
+<tr><td><code>template</code></td><td>도면 템플릿. 설정 화면에는 SolidWorks 템플릿 폴더에서 이름에 시트 크기가 든 도면 템플릿(예: <code>한_A1</code>, <code>영_A3</code>)이 버튼으로 나오고, 하나를 누르면 그 파일의 시트 크기와 표제란으로 그립니다</td><td>auto</td></tr>
+<tr><td><code>template_keyword</code> · <code>sheet_order</code></td><td><code>template: auto</code>일 때만 씁니다. 이름에 이 글자가 든 템플릿 중 뷰가 들어가는 가장 작은 시트를 고릅니다. 설정 화면에는 따로 나오지 않습니다(파일이나 <code>claudedrawing set</code>으로 바꿈)</td><td>비어 있음 · A3, A2, A1, A0</td></tr>
 <tr><td><code>dim_style</code></td><td>mixed(혼합) · baseline(병렬) · chain(직렬)</td><td>mixed</td></tr>
 <tr><td><code>max_stack</code></td><td>혼합 방식에서 한쪽에 쌓는 병렬 치수 수</td><td>3</td></tr>
 <tr><td><code>datum_symbols</code></td><td>데이텀 기호 표시(쓰임이 있는 데이텀만)</td><td>켜기</td></tr>
