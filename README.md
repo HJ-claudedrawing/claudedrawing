@@ -1,10 +1,11 @@
 # claudedrawing
 
-**SolidWorks 파트로 CNC 가공 도면을 그리는 Claude Code 스킬.** 파트는 읽기만 합니다. 사용자의 템플릿과 선호 설정을 따르고, 치수 누락과 가공 불가 내부 R을 검사합니다. 사용자가 PDF에 표시한 곳만 고치는 수정 루프도 있습니다.
+**SolidWorks 파트로 CNC 가공 도면을 그리는 AI 에이전트 스킬. Claude Code와 Codex(GPT) 둘 다에서 돌아갑니다.** 파트는 읽기만 합니다. 사용자의 템플릿과 선호 설정을 따르고, 치수 누락과 가공 불가 내부 R을 검사합니다. 사용자가 PDF에 표시한 곳만 고치는 수정 루프도 있습니다.
 
-**사용 가이드:** [docs/guide.html](docs/guide.html). 브라우저로 열어 보세요. 설치(PowerShell 열기부터 단계마다 할 일과 결과)와 설정 화면(`claudedrawing settings`) 쓰는 법만 짧게 담았습니다.
+**사용 가이드: [claudedrawing 사용 가이드 열기](https://claude.ai/artifact/CZE61xQjJjMdTLreDbpSx5)** (누르면 바로 열림). 설치(PowerShell 열기부터 단계마다 할 일과 결과), 설정 화면(`claudedrawing settings`) 쓰는 법, 파일 위치를 짧게 담았습니다.
+같은 내용이 [docs/guide.html](docs/guide.html)에도 있습니다. GitHub에서 이 파일을 누르면 HTML 코드가 보이니, 스킬을 받은 뒤 그 폴더에서 더블클릭해 여세요.
 
-> A Claude Code skill that drafts machining drawings from SolidWorks parts (read-only), in your own template and dimensioning style, checks for missing dimensions and non-machinable internal corners, prints a PDF, and applies only the changes you mark up on that PDF. Korean-first; English summary at the end.
+> An agent skill (Claude Code or OpenAI Codex) that drafts machining drawings from SolidWorks parts (read-only), in your own template and dimensioning style, checks for missing dimensions and non-machinable internal corners, prints a PDF, and applies only the changes you mark up on that PDF. Korean-first; English summary at the end.
 
 ## 하는 일
 
@@ -32,7 +33,7 @@
 - SolidWorks(라이선스) 설치. 2025 SP5 한국어판에서 검증했고, 영문판은 뷰 이름 대응만 있고 미검증
 - Python 3.10 이상 + `pip install -r requirements.txt` (pywin32, numpy, pymupdf)
 - Windows 기본 프린터 "Microsoft Print to PDF"
-- Claude Code
+- AI 에이전트 하나: Claude Code, 또는 Codex CLI(GPT, ChatGPT Plus 이상 계정). Codex는 `codex -s danger-full-access`로 실행해야 합니다(아래 "Codex(GPT)로 쓰기")
 
 ## 설치
 
@@ -47,19 +48,34 @@ python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirem
 python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login
 ```
 
-`login`은 네 단계입니다.
+`login`은 다섯 단계입니다.
 1. 이름과 부서를 받습니다. 이 PC에만 저장되고, 도면 표제란의 '제도'·'작성부서' 칸이 비어 있으면 채웁니다.
 2. GitHub 로그인(`gh`)과 저장소 접근을 확인합니다. 업데이트를 받을 때 씁니다.
 3. 환경을 점검합니다: SolidWorks, 템플릿, Python 패키지, PDF 프린터.
-4. `claudedrawing` 명령을 사용자 PATH에 등록할지 묻습니다. 등록하면 새 터미널부터 어디서나 `claudedrawing`으로 실행됩니다.
+4. 설치된 AI 도구가 스킬을 찾도록 연결합니다. Claude Code는 `~\.claude\skills\claudedrawing`, Codex는 `~\.agents\skills\claudedrawing`에 스킬 폴더로 가는 정션을 만듭니다. 이미 있는 것은 건드리지 않습니다. 나중에 도구를 설치했으면 `claudedrawing link`.
+5. `claudedrawing` 명령을 사용자 PATH에 등록할지 묻습니다. 등록하면 새 터미널부터 어디서나 `claudedrawing`으로 실행됩니다.
 
-Claude Code를 다시 시작하면 스킬 목록에 `claudedrawing`이 보입니다.
+Claude Code나 Codex를 다시 시작하면 스킬 목록에 `claudedrawing`이 보입니다.
+
+### Codex(GPT)로 쓰기
+
+```powershell
+winget install -e --id OpenAI.Codex     # 처음 한 번. 실행하면 'Sign in with ChatGPT'로 로그인
+codex -s danger-full-access              # 파트가 있는 폴더에서
+```
+```
+$claudedrawing "C:\CAD\gun_mount.SLDPRT" 가공 도면 그려줘
+```
+- `-s danger-full-access`가 필요한 이유: Codex의 Windows 기본 샌드박스는 명령을 다른 Windows 사용자(`codexsandboxoffline`)로 실행합니다. 그 안에서는 사용자 Python을 찾지 못하고(`CreateProcessAsUserW failed: 2`), SolidWorks 라이선스·템플릿 레지스트리·설정 폴더에도 닿지 못합니다. 스킬은 파트를 읽기 전용으로 열고 해시로 확인하지만, 이 모드에서는 Codex가 PC의 다른 파일에도 손댈 수 있으니 작업 폴더에서만 여세요.
+- `$claudedrawing`은 스킬을 직접 부르는 표기입니다. 그냥 "가공 도면 그려줘"라고 해도 설명을 보고 스킬을 고릅니다.
+- 설정 파일은 Codex만 써도 `~\.claude\claudedrawing\`에 있습니다.
 
 ## 설정 화면과 명령
 
 ```powershell
 claudedrawing settings     # 설정 화면 (브라우저에 이 PC 전용 페이지가 열림)
 claudedrawing doctor       # 환경 점검
+claudedrawing link         # Claude Code·Codex가 스킬을 찾도록 연결
 claudedrawing jobs         # 최근 도면과 검사 결과
 claudedrawing get [키]      # 설정 값 보기
 claudedrawing set dim_style chain
@@ -143,11 +159,11 @@ MIT. 연결 코드 일부는 [solidworks-automation-skill](https://github.com/wz
 
 ### English summary
 
-`claudedrawing` lets Claude Code draft machining drawings from SolidWorks parts.
+`claudedrawing` lets an AI coding agent (Claude Code, or OpenAI Codex with GPT) draft machining drawings from SolidWorks parts. With Codex, start it as `codex -s danger-full-access`: the default Windows sandbox runs commands as a separate Windows user, which cannot see your Python, SolidWorks license, templates or settings.
 - **Part safety:** the part is opened read-only in a separate SolidWorks instance, and its SHA-256 is checked before and after.
 - **Your conventions:** your company template is picked from SolidWorks' own settings. Datum-based dimensions and your callout style come from an editable `preferences.md`.
 - **Checks:** a coverage check verifies that every hole, face position and radius is defined. A CNC check marks internal corners an end mill cannot cut with red circles on the printed PDF.
 - **Revisions:** mark the PDF with circles and comments and only those places change in the next version. A before/after comparison proves nothing else moved.
 - **Settings app:** `python scripts/app.py login` sets up a local profile (name/department for the title block), checks GitHub access and the environment, and can add a `claudedrawing` command to PATH. `claudedrawing settings` opens a local page (127.0.0.1 only, per-run token) to pick the dimensioning style from pictures, edit preferences in a table, edit the rule text, see recent drawings with their check results, run the environment check, and export/import settings with automatic backups.
 
-Requires Windows, licensed SolidWorks, Python 3.10+ (pywin32, numpy, pymupdf) and Claude Code. Install by cloning into `~/.claude/skills/claudedrawing`.
+Requires Windows, licensed SolidWorks, Python 3.10+ (pywin32, numpy, pymupdf) and Claude Code or Codex CLI. Install by cloning into `~/.claude/skills/claudedrawing`; `login` (or `claudedrawing link`) also links it into `~/.agents/skills` for Codex.

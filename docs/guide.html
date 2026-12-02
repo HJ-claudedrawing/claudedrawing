@@ -120,7 +120,7 @@ td:first-child{font-weight:600}
 <header>
   <h1>claudedrawing 사용 가이드</h1>
   <p class="lead">설치는 PC마다 한 번, 순서대로 하면 됩니다. 각 단계의 <b>할 일</b>을 PowerShell에 넣고, <b>결과</b>처럼 나오면 다음 단계로 넘어가세요.</p>
-  <div class="meta">2026-12-02 기준 · Windows + SolidWorks + Claude Code</div>
+  <div class="meta">2026-12-02 기준 · Windows + SolidWorks + Claude Code 또는 Codex(GPT)</div>
 </header>
 
 <section id="setup">
@@ -136,22 +136,26 @@ td:first-child{font-weight:600}
   </li>
 
   <li id="s-apps">
-    <h3>프로그램 설치 (Python, git, gh, Claude Code)</h3>
+    <h3>프로그램 설치 (Python, git, gh, AI 도구)</h3>
     <span class="k">할 일</span>
 <pre><code>winget install -e --id Python.Python.3.12
 winget install -e --id Git.Git
 winget install -e --id GitHub.cli
-irm https://claude.ai/install.ps1 | iex</code></pre>
+irm https://claude.ai/install.ps1 | iex       # Claude로 쓸 때
+winget install -e --id OpenAI.Codex           # GPT(Codex)로 쓸 때</code></pre>
+    <p class="tip">AI 도구는 <b>Claude Code나 Codex(GPT) 중 쓸 것 하나만</b> 설치해도 됩니다. 둘 다 있어도 됩니다.</p>
     <p class="tip">동의 질문에는 <kbd>Y</kbd>, "디바이스를 변경할 수 있도록 허용" 창에는 <b>예</b>. 끝나면 <b>PowerShell 창을 닫고 새로 연 뒤</b> 확인합니다.</p>
 <pre><code>python --version
 git --version
 gh --version
-claude --version</code></pre>
+claude --version
+codex --version</code></pre>
     <span class="k">결과</span>
 <div class="term"><div class="body">Python 3.12.10
 git version 2.56.1.windows.2
 gh version 2.103.3 (2026-10-26)
-2.1.334 (Claude Code)                 <span class="a">← 네 줄 모두 버전이 나오면 끝 (숫자는 달라도 됨)</span></div></div>
+2.1.334 (Claude Code)
+codex-cli 0.172.0                     <span class="a">← 설치한 것은 모두 버전이 나오면 끝 (숫자는 달라도 됨)</span></div></div>
     <p class="tip"><b><code>winget</code>이 안 되면</b> 설치 파일로 합니다. Python은 <a href="https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe">python-3.12.10-amd64.exe</a>를 실행해 첫 화면 맨 아래 <b>Add python.exe to PATH</b>를 체크하고 <b>Install Now</b>. git은 <a href="https://git-scm.com/install/windows">git-scm.com/install/windows</a>에서 받아 전부 <b>Next</b>. gh는 <a href="https://cli.github.com">cli.github.com</a>에서 받아 설치합니다.</p>
     <p class="tip"><b><code>python</code>을 치면 Microsoft Store가 열리면</b> PATH 체크가 빠진 것입니다. Python 설치 파일을 다시 실행 → <b>Modify</b> → <b>Next</b> → <b>Add Python to environment variables</b> 체크 → <b>Install</b>. 그다음 창을 새로 엽니다.</p>
   </li>
@@ -185,14 +189,17 @@ Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">←
 <pre><code>python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login</code></pre>
     <p class="tip">이름과 부서만 치고, 나머지 질문은 전부 <kbd>Enter</kbd>.</p>
     <span class="k">결과</span>
-<div class="term"><div class="body">1/4 프로필
+<div class="term"><div class="body">1/5 프로필
   이름 (표제란 '제도'): <span class="c">홍길동</span>               <span class="a">← 입력</span>
   부서 (표제란 '작성부서'): <span class="c">기구설계</span>         <span class="a">← 입력</span>
-2/4 GitHub
+2/5 GitHub
   내아이디 로그인; HJ-claudedrawing/claudedrawing 접근 가능
-3/4 환경 점검
+3/5 환경 점검
  <span class="y">✓</span> Python  <span class="y">✓</span> SolidWorks  <span class="y">✓</span> 도면 템플릿  <span class="y">✓</span> PDF 프린터 …
-4/4 'claudedrawing' 명령 등록
+4/5 AI 도구에 스킬 연결
+  Claude Code  연결함
+  Codex (GPT)  연결함                    <span class="a">← 설치한 도구만 연결</span>
+5/5 'claudedrawing' 명령 등록
   추가했습니다. 새 터미널부터 'claudedrawing'으로 실행됩니다.
 설정 화면을 열까요? (Y/n):                <span class="a">← Enter면 아래 '설정 화면'이 열림</span></div></div>
   </li>
@@ -208,7 +215,11 @@ Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">←
  …
  통과 12 · 확인 0 · 실패 0             <span class="a">← 실패 0이면 준비 끝</span></div></div>
     <p class="tip"><code>!</code>나 <code>✗</code> 줄이 있으면 그 아래 <code>→</code> 뒤의 명령을 그대로 실행하면 됩니다.</p>
-    <p class="tip"><b>이제 쓰기:</b> PowerShell에서 <code>claude</code>를 실행하고 <code>"C:\…\파트.SLDPRT" 가공 도면 그려줘</code>라고 하면 됩니다.</p>
+    <span class="k">이제 쓰기</span>
+    <p><b>Claude:</b> PowerShell에서 <code>claude</code> 실행 → <code>"C:\…\파트.SLDPRT" 가공 도면 그려줘</code></p>
+    <p><b>GPT:</b> 아래 명령으로 Codex를 연 뒤 → <code>$claudedrawing "C:\…\파트.SLDPRT" 가공 도면 그려줘</code></p>
+<pre><code>codex -s danger-full-access</code></pre>
+    <p class="tip">처음 실행하면 <b>Sign in with ChatGPT</b>로 로그인합니다(ChatGPT Plus 이상). <code>-s danger-full-access</code>를 빼면 Codex가 명령을 다른 Windows 사용자로 실행해서 Python과 SolidWorks를 못 찾습니다. 이 모드에서는 Codex가 PC의 다른 파일에도 손댈 수 있으니 작업 폴더에서만 여세요.</p>
   </li>
 </ol>
 </section>
@@ -258,7 +269,8 @@ Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">←
 <div class="tw"><table>
 <tr><th>무엇</th><th>위치</th></tr>
 <tr><td>스킬(작업 순서, 스크립트, 이 가이드)</td><td><code>~\.claude\skills\claudedrawing</code> (다른 곳에 두고 정션으로 연결해도 됨)</td></tr>
-<tr><td>선호 설정, 프로필, 템플릿 분석 캐시</td><td><code>~\.claude\claudedrawing\</code> (<code>preferences.md</code>, <code>profile.json</code>, <code>templates.json</code>)</td></tr>
+<tr><td>AI 도구가 스킬을 찾는 곳</td><td>Claude Code: <code>~\.claude\skills\claudedrawing</code>, Codex: <code>~\.agents\skills\claudedrawing</code> (스킬 폴더로 가는 연결. <code>claudedrawing link</code>로 다시 만듦)</td></tr>
+<tr><td>선호 설정, 프로필, 템플릿 분석 캐시</td><td><code>~\.claude\claudedrawing\</code> (<code>preferences.md</code>, <code>profile.json</code>, <code>templates.json</code>). Codex만 써도 이 위치</td></tr>
 <tr><td>설정 백업</td><td><code>~\.claude\claudedrawing\backups\</code></td></tr>
 <tr><td>도면과 PDF</td><td>설정의 <code>output_dir</code> (기본: 파트가 있는 폴더)</td></tr>
 <tr><td>작업 기록(조사 결과, 작도 스크립트, 로그)</td><td><code>%TEMP%\claudedrawing\&lt;도면 이름&gt;\</code>. 필요한 것은 결과 폴더의 <code>_build_vN</code>에도 복사됩니다</td></tr>

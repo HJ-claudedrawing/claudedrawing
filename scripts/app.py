@@ -1,6 +1,7 @@
 """claudedrawing app: profile login, local settings page, environment check, recent drawings, update.
 
     claudedrawing login   [--name N] [--dept D] [--yes] [--path | --no-path] [--no-settings]
+    claudedrawing link                                    make the skill visible to Claude Code and Codex (GPT)
     claudedrawing settings [--port P] [--no-browser]     local page on 127.0.0.1 (Ctrl+C or the page's 종료 to stop)
     claudedrawing doctor  [--json]
     claudedrawing jobs    [-n 20]
@@ -203,6 +204,67 @@ def add_to_user_path():
     return True
 
 
+# ----------------------------------------------------------------------------- AI tools that load the skill
+HOME = os.path.expanduser("~")
+# (id, title, the folder where that tool looks for user skills, is the tool on this PC?)
+AGENTS = (
+    ("claude", "Claude Code", os.path.join(HOME, ".claude", "skills"),
+     lambda: bool(shutil.which("claude")) or os.path.isdir(os.path.join(HOME, ".claude", "projects"))),
+    ("codex", "Codex (GPT)", os.path.join(HOME, ".agents", "skills"),
+     lambda: bool(shutil.which("codex")) or os.path.isdir(os.path.join(HOME, ".codex"))),
+)
+
+
+def _same(a, b):
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def agent_links():
+    """per tool: installed?, where the skill must be, and whether it is there
+    (state: ok = the skill folder itself or a link to it, missing, other = something else already has that name)"""
+    out = []
+    for aid, title, folder, present in AGENTS:
+        path = os.path.join(folder, "claudedrawing")
+        if os.path.isdir(path) and _same(path, SKILL):
+            state = "ok"
+        elif os.path.lexists(path):
+            state = "other"
+        else:
+            state = "missing"
+        out.append({"id": aid, "title": title, "installed": present(), "path": path, "state": state})
+    return out
+
+
+def link_agents():
+    """put a junction to this skill folder where each installed tool looks; never replaces anything. Returns agent_links() rows
+    with a `done` note."""
+    rows = agent_links()
+    target = os.path.realpath(SKILL)
+    for r in rows:
+        r["done"] = ""
+        if not r["installed"] or r["state"] != "missing":
+            continue
+        os.makedirs(os.path.dirname(r["path"]), exist_ok=True)
+        rc, out = _run(["cmd", "/c", "mklink", "/J", r["path"], target])
+        if rc == 0 and os.path.isdir(r["path"]) and _same(r["path"], SKILL):
+            r["state"], r["done"] = "ok", "연결함"
+        else:
+            r["done"] = "실패: " + (out or "").strip()[:200]
+    return rows
+
+
+def print_links(rows):
+    for r in rows:
+        if not r["installed"]:
+            print("  %s 없음 (설치하면 '%s link'로 연결)" % (_pad(r["title"], 12), cmd_name()))
+        elif r["state"] == "ok":
+            print("  %s %s" % (_pad(r["title"], 12), r["done"] or "연결됨"))
+        elif r["state"] == "other":
+            print("  %s 연결 안 함: %s 에 다른 폴더가 있습니다" % (_pad(r["title"], 12), r["path"]))
+        else:
+            print("  %s %s" % (_pad(r["title"], 12), r["done"] or "연결 안 됨"))
+
+
 # ----------------------------------------------------------------------------- doctor
 def cmd_name():
     """how to call the app on this PC right now (the bare name only works once bin/ is on PATH)"""
@@ -313,6 +375,17 @@ def doctor(network=True):
             add("github", "GitHub", "ok" if acc in (True, None) else "warn",
                 "%s 로그인%s" % (gh["account"] or "", "" if acc is None else ("; %s 접근 %s" % (g["repo"], "가능" if acc else "불가"))),
                 "" if acc in (True, None) else "저장소 주인에게 접근 권한(collaborator)을 요청")
+    links = agent_links()
+    have = [r for r in links if r["installed"]]
+    if not have:
+        add("agents", "AI 도구", "fail", "Claude Code도 Codex(GPT)도 찾지 못함",
+            "irm https://claude.ai/install.ps1 | iex   또는   winget install -e --id OpenAI.Codex")
+    else:
+        bad = [r for r in have if r["state"] != "ok"]
+        add("agents", "AI 도구", "warn" if bad else "ok",
+            " · ".join("%s %s" % (r["title"], {"ok": "연결됨", "missing": "스킬 연결 안 됨", "other": "다른 폴더가 있음: " + r["path"]}[r["state"]])
+                       for r in have),
+            (C + " link") if any(r["state"] == "missing" for r in bad) else "")
     add("command", "claudedrawing 명령", "ok" if on_path() else "warn",
         BIN if on_path() else "PATH에 없어 지금은 python으로 실행합니다. 등록하면 어디서나 'claudedrawing'으로 실행됩니다",
         "" if on_path() else C + " login --path")
@@ -515,13 +588,13 @@ def login(a):
     inter = sys.stdin.isatty() and not a.yes
     prof = P.load_profile()
     print("claudedrawing 시작 설정\n")
-    print("1/4 프로필 (이 PC에만 저장: %s)" % P.PROFILE)
+    print("1/5 프로필 (이 PC에만 저장: %s)" % P.PROFILE)
     name = a.name if a.name is not None else _ask("  이름 (표제란 '제도')", prof.get("name", ""), inter)
     dept = a.dept if a.dept is not None else _ask("  부서 (표제란 '작성부서')", prof.get("dept", ""), inter)
     P.save_profile(name=name, dept=dept)
     print("  저장: %s%s\n" % (name or "(이름 없음)", (" · " + dept) if dept else ""))
 
-    print("2/4 GitHub (스킬 받기·업데이트용)")
+    print("2/5 GitHub (스킬 받기·업데이트용)")
     g = git_info()
     gh = gh_status(g and g["repo"])
     if not gh["installed"]:
@@ -538,12 +611,16 @@ def login(a):
         print("  %s 로그인%s" % (gh["account"], "" if acc is None else ("; %s 접근 %s" % (g["repo"], "가능" if acc else "불가 → 저장소 주인에게 권한 요청"))))
     print()
 
-    print("3/4 환경 점검")
+    print("3/5 환경 점검")
     rows = doctor(network=False)
-    print_doctor([r for r in rows if r["id"] not in ("profile", "command")])
+    print_doctor([r for r in rows if r["id"] not in ("profile", "command", "agents")])
     print()
 
-    print("4/4 'claudedrawing' 명령 등록")
+    print("4/5 AI 도구에 스킬 연결 (Claude Code: ~\\.claude\\skills, Codex: ~\\.agents\\skills)")
+    print_links(link_agents())
+    print()
+
+    print("5/5 'claudedrawing' 명령 등록")
     if on_path():
         print("  이미 PATH에 있습니다: %s" % BIN)
     else:
@@ -584,6 +661,7 @@ def main(argv=None):
     g.add_argument("--path", dest="path", action="store_true", default=None)
     g.add_argument("--no-path", dest="path", action="store_false")
     p.add_argument("--no-settings", action="store_true")
+    sp.add_parser("link", help="Claude Code·Codex(GPT)가 이 스킬을 찾도록 연결")
     p = sp.add_parser("settings", help="설정 화면 (로컬 웹 페이지)")
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--no-browser", action="store_true")
@@ -608,6 +686,10 @@ def main(argv=None):
 
     if a.cmd == "login":
         return login(a)
+    if a.cmd == "link":
+        rows = link_agents()
+        print_links(rows)
+        return 1 if any(r["installed"] and r["state"] != "ok" for r in rows) or not any(r["installed"] for r in rows) else 0
     if a.cmd == "settings":
         return serve(a.port, not a.no_browser)
     if a.cmd == "doctor":

@@ -5,9 +5,14 @@ description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)�
 
 # claudedrawing: SolidWorks 가공 도면 스킬
 
-이 스킬은 버튼 하나로 도면을 찍어 내는 도구가 아니다. **Claude가 파트를 조사하고, 파트마다 빌드 스크립트를 쓰고, 검사기를 돌려 문제가 0이 될 때까지 고치는 작업 방식**과 그 도구 묶음이다. 모든 스크립트는 `scripts/`에 있고, 아래 순서대로 쓴다.
+이 스킬은 버튼 하나로 도면을 찍어 내는 도구가 아니다. **에이전트(Claude Code 또는 Codex/GPT)가 파트를 조사하고, 파트마다 빌드 스크립트를 쓰고, 검사기를 돌려 문제가 0이 될 때까지 고치는 작업 방식**과 그 도구 묶음이다. 모든 스크립트는 `scripts/`에 있고, 아래 순서대로 쓴다.
 
 `SKILL_DIR` = 이 파일이 있는 폴더. 명령은 `python SKILL_DIR/scripts/<file>.py ...`로 실행한다. 한글이 섞인 출력은 `PYTHONUTF8=1`을 켜고 본다.
+
+**실행 환경 (Codex에서 특히 중요).** 이 스킬의 명령은 사용자 Windows 계정으로, 샌드박스 밖에서 돌아야 한다. SolidWorks를 사용자 라이선스로 띄우고, 사용자 레지스트리(HKCU)의 SolidWorks 템플릿 폴더와 `~/.claude/claudedrawing`의 설정을 읽기 때문이다.
+- Codex의 Windows 샌드박스는 명령을 다른 Windows 사용자(`codexsandboxoffline`)로 실행한다. 그 안에서는 `python`부터 못 찾는다(`CreateProcessAsUserW failed: 2`). 이런 오류가 나면 같은 명령을 권한 상승(escalated)으로 다시 요청하거나, 사용자에게 `codex -s danger-full-access`로 다시 시작해 달라고 한다. 샌드박스 안에서 우회하지 않는다.
+- 빌드, `finalize.py`, `revise.py finish`는 몇 분 걸린다. 명령 시간 제한을 15분 정도로 넉넉히 준다.
+- 렌더 PNG(`model_*.png`, `sheet.png`, 크롭)는 에이전트의 이미지 보기 기능으로 직접 연다.
 
 ## 0. 지켜야 할 규칙
 
@@ -15,7 +20,7 @@ description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)�
 2. **사용자 SolidWorks 세션에 붙지 않는다.** `swconn.get_sw()`가 별도 `SLDWORKS.exe`를 띄우고 그 PID에만 연결한다. 끝나면 `swconn.py finish`로 내 인스턴스만 닫고, 레지스트리 토글 10을 원래대로 돌린다.
 3. **파일 이름**: `{파트이름}_claudedrawing_v{n}.SLDDRW` / `.pdf`. 버전은 자동으로 올라간다. 기존 파일을 덮어쓰지 않는다.
 4. **템플릿**은 사용자 SolidWorks 설정의 템플릿 폴더에서 고른다(`template.py`). 임의 템플릿을 쓰지 않는다.
-5. **선호 설정을 먼저 읽는다**: `~/.claude/claudedrawing/preferences.md`. 첫 실행 때 기본값에서 복사된다. 위쪽 값은 스크립트가 읽고, 아래 문장 규칙은 Claude가 읽고 지킨다. 사용자가 "앞으로는 ~하게"라고 하면 이 파일을 고친다.
+5. **선호 설정을 먼저 읽는다**: `~/.claude/claudedrawing/preferences.md`. 첫 실행 때 기본값에서 복사된다. 위쪽 값은 스크립트가 읽고, 아래 문장 규칙은 에이전트가 읽고 지킨다. 사용자가 "앞으로는 ~하게"라고 하면 이 파일을 고친다.
    - 위쪽 값은 `python scripts/app.py set <키> <값>`으로 바꾼다. 검증하고, 주석을 유지하고, 백업을 남긴다. 문장 규칙은 파일을 직접 고친다(고치기 전 `app.py`가 쓰는 `backups/`에 사본이 없으면 먼저 `python -c "import sys; sys.path.insert(0,'scripts'); import prefs_io; prefs_io.backup('claude')"`).
    - 사용자가 "설정 화면 열어줘"라고 하면 `python scripts/app.py settings`를 백그라운드로 실행하고, 출력된 주소를 알려 준다. 사용자가 직접 띄우려면 `claudedrawing settings`.
    - 처음 쓰는 사용자에게는 `claudedrawing login`(또는 `python scripts/app.py login`)을 권한다. 이 명령은 묻는 단계가 있으니 사용자가 직접 터미널에서 실행한다.
