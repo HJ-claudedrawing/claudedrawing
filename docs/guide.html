@@ -247,7 +247,7 @@ Python 3.12.10
   <div><b>철자와 띄어쓰기를 그대로</b>한 글자만 달라도 동작하지 않습니다.<br><span class="mark-x">✗</span> <code>claudedrawing setting</code><br><span class="mark-o">✓</span> <code>claudedrawing settings</code></div>
   <div><b>설치한 뒤에는 창을 새로 열기</b>프로그램을 설치하거나 명령을 등록한 뒤에는 PowerShell 창을 닫고 새로 여세요. 이미 열려 있던 창은 새로 설치한 것을 찾지 못합니다.</div>
   <div><b>띄어쓰기가 있는 경로는 큰따옴표로</b><code>"C:\CAD\Main Pillar.SLDPRT"</code>처럼 감쌉니다. 탐색기의 <b>경로로 복사</b>는 따옴표까지 복사해 줍니다.</div>
-  <div><b>자리 표시는 내 값으로</b><code>OWNER</code>, <code>&lt;파일&gt;</code>처럼 대문자나 꺾쇠로 된 부분은 바꿔 넣습니다. <code>#</code> 뒤는 설명이라 같이 붙여넣어도 무시됩니다.</div>
+  <div><b>자리 표시는 내 값으로</b><code>&lt;파일&gt;</code>, <code>&lt;키&gt;</code>처럼 꺾쇠로 된 부분은 내 값으로 바꿔 넣습니다. <code>#</code> 뒤는 설명이라 같이 붙여넣어도 무시됩니다.</div>
 </div>
 <p>철자가 틀리면 이런 빨간 글이 나옵니다. 잘못된 것은 <code>invalid choice: 'setting'</code> 부분이고, 괄호 안이 쓸 수 있는 명령입니다.</p>
 <div class="term"><div class="bar"><i>&gt;_</i>Windows PowerShell</div><div class="body"><span class="p">PS C:\Users\홍길동&gt;</span> <span class="c">claudedrawing</span> setting
@@ -314,9 +314,9 @@ Press Enter to open https://github.com/login/device in your browser...   <span c
     <p>브라우저가 열리면 GitHub에 로그인하고, 적어 둔 코드를 넣고, <b>Authorize</b>를 누릅니다. 그다음 PowerShell로 돌아오면 됩니다.</p>
   </li>
   <li><b>스킬 받기</b>
-    <p><code>OWNER</code>를 관리자가 알려 준 GitHub 계정 이름으로 바꿔서 넣습니다. Claude Code가 스킬을 찾는 폴더로 받습니다.</p>
-<pre><code>gh repo clone OWNER/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"</code></pre>
-    <p><code>Cloning into …</code>가 나오고 <code>PS …&gt;</code>로 돌아오면 끝입니다. <code>Could not resolve to a Repository</code>가 나오면 초대를 아직 수락하지 않았거나 <code>OWNER</code>가 틀린 것입니다.</p>
+    <p>그대로 복사해 넣습니다. Claude Code가 스킬을 찾는 폴더로 받습니다.</p>
+<pre><code>gh repo clone HJ-claudedrawing/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"</code></pre>
+    <p><code>Cloning into …</code>가 나오고 <code>PS …&gt;</code>로 돌아오면 끝입니다. <code>Could not resolve to a Repository</code>가 나오면 초대를 아직 수락하지 않았거나, 초대받지 않은 다른 GitHub 계정으로 로그인한 것입니다(<code>gh auth status</code>로 확인).</p>
   </li>
   <li><b>Python 패키지 설치</b>
 <pre><code>python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirements.txt"</code></pre>
@@ -341,7 +341,7 @@ Press Enter to open https://github.com/login/device in your browser...   <span c
   저장: 홍길동 · 기구설계
 
 2/4 GitHub (스킬 받기·업데이트용)
-  내아이디 로그인; OWNER/claudedrawing 접근 가능     <span class="a">← 설치 3단계에서 로그인했으면 확인만</span>
+  내아이디 로그인; HJ-claudedrawing/claudedrawing 접근 가능     <span class="a">← 설치 3단계에서 로그인했으면 확인만</span>
 
 3/4 환경 점검
  <span class="y">✓</span> Python             3.12.10

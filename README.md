@@ -37,7 +37,7 @@
 ## 설치
 
 ```powershell
-git clone https://github.com/<owner>/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"
+gh repo clone HJ-claudedrawing/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"   # 비공개: 관리자에게 읽기 초대를 받은 뒤
 python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirements.txt"
 ```
 
