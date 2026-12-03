@@ -151,9 +151,9 @@ python tests\smoke.py --fresh-home --notation   # 다른 주기 표기(6-Ø6.6 T
 - 좌표 치수(ordinate)는 아직 병렬 치수로 대체됩니다.
 - 회사 템플릿, 파트, 도면은 저장소에 넣지 마세요. `.gitignore`가 막아 둡니다.
 
-## 출처·라이선스
+## 라이선스
 
-MIT. 연결 코드 일부는 [solidworks-automation-skill](https://github.com/wzyn20051216/solidworks-automation-skill) (MIT)에서 가져와 고쳤습니다. 자세한 내용은 `LICENSE`.
+MIT. 자세한 내용은 `LICENSE`.
 
 ---
 
