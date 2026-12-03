@@ -84,7 +84,8 @@ def summary(rep):
     import coverage
     if cov["missing_total"]:
         L.append(coverage.text_report(cov))
-    L.append("CNC / model (MDL) issues: %d (red circles on the PDF: %d)" % (len(rep["cnc"]["issues"]), len(rep["cnc"]["marks"])))
+    off = "  [CNC check OFF in settings (cnc_check): only model / MDL checked]" if rep["cnc"].get("cnc_off") else ""
+    L.append("CNC / model (MDL) issues: %d (red circles on the PDF: %d)%s" % (len(rep["cnc"]["issues"]), len(rep["cnc"]["marks"]), off))
     groups = {}
     for m in rep["cnc"]["marks"]:
         for t in m["text"].split("\n"):                       # a shared circle carries one line per problem

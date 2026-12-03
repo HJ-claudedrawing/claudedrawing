@@ -8,7 +8,7 @@ optional <work>/waivers.json: [{"what": "plane z 24.6", "reason": "주석 5"}, {
 Checks
  1. hole sets: callout quantity per diameter = holes found; text has 관통 / DP n / ⌴ / P.C.D as needed.
     All callout words are read in the user's notation (preferences qty_format, word_thru, word_tap,
-    depth_prefix, pcd_format; see Notation), so changing the notation never changes the result
+    depth_prefix, pcd_format, pattern_format; see Notation), so changing the notation never changes the result
     A tapped hole (the survey sees its tap drill, e.g. Ø10.5 for M12x1.5) is called out by a leader note
     'Nx M12x1.5 탭 ...' attached to its edge instead of a diameter dimension
  2. positions: on each axis, every plane position (outer faces, steps, pocket walls and floors) and
@@ -70,7 +70,7 @@ def _cands(ent, i, view):
 
 
 DEFAULT_NOTATION = {"qty_format": "{n}x ", "depth_prefix": "DP ", "word_thru": "관통", "word_tap": "탭",
-                    "pcd_format": "P.C.D: Ø{d}, {a}°"}
+                    "pcd_format": "P.C.D: Ø{d}, {a}°", "pattern_format": "{n}x 등간격 ({a}°)"}
 
 
 def _lit(s):
@@ -99,6 +99,19 @@ def _pcd_re(fmt):
     return r"\s*".join(parts)
 
 
+def _pattern_re(fmt):
+    """pattern_format with {n} / {a} as number groups, e.g. '{n}x 등간격 ({a}°)' -> '톱니 16x 등간격 (22.5°)'"""
+    parts = []
+    for tok in re.split(r"(\{n\}|\{a\})", str(fmt)):
+        if tok == "{n}":
+            parts.append(r"(?<![\d.])(?P<n>\d+)")
+        elif tok == "{a}":
+            parts.append(r"(?P<a>\d+(?:\.\d+)?)")
+        elif tok.strip():
+            parts.append(_lit(tok))
+    return r"\s*".join(parts)
+
+
 class Notation:
     """How this user's callouts are written (preferences: qty_format, depth_prefix, word_thru, word_tap, pcd_format),
     turned back into patterns so the check reads exactly what drawlib wrote. Changing the notation changes only
@@ -111,6 +124,7 @@ class Notation:
         both = lambda k, f: list(dict.fromkeys([f(p[k]), f(DEFAULT_NOTATION[k])]))
         self.qty = both("qty_format", _qty_re)
         self.pcd = both("pcd_format", _pcd_re)
+        self.pattern = both("pattern_format", _pattern_re)
         # loose form, as before: the format's leading word ('P.C.D', 'PCD') followed somewhere by the diameter
         self.pcd_words = [w for w in dict.fromkeys(str(f).split("{d}")[0].strip().rstrip(" :Ø,").strip()
                                                    for f in (p["pcd_format"], DEFAULT_NOTATION["pcd_format"])) if w]
@@ -135,6 +149,15 @@ class Notation:
         for q in self.qty:
             out += [int(x) for x in re.findall(q, text or "")]
         return out
+
+    def pattern_n(self, text):
+        """instance count of an equal-spacing pattern note ('톱니 16x 등간격 (22.5°)' -> 16), None when it states none"""
+        t = str(text or "").replace("<MOD-DEG>", "°").replace("<MOD-DIAM>", "Ø")
+        for q in self.pattern:
+            m = re.search(q, t)
+            if m:
+                return int(m.group("n"))
+        return None
 
     def pcd_values(self, text):
         """P.C.D diameter candidates in a callout (text with Ø / °), or None when the callout states no P.C.D"""
@@ -208,13 +231,48 @@ def _quantities(it, notation=None):
     return N.count(first), N.counts(_text(it))
 
 
-def feature_places(feats, items, kind, waived, views=None, notation=None):
+def _gap(a, b):
+    """distance between two sheet boxes [x0, y0, x1, y1] (0 when they overlap)"""
+    dx = max(0.0, a[0] - b[2], b[0] - a[2])
+    dy = max(0.0, a[1] - b[3], b[1] - a[3])
+    return float(np.hypot(dx, dy))
+
+
+def pattern_views(I, notation=None, reach=40.0):
+    """{view name: N} for views that show ONE instance of an equal-spacing pattern, stated by a note in the user's
+    pattern_format ('톱니 16x 등간격 (22.5°)'). The note belongs to that view, or is a sheet note whose box is nearest
+    to that view's outline (within `reach` mm; ties: the smaller view, i.e. the detail). Callouts inside such a view
+    may give the count of one instance ('4x R1' for 4 places on each of 16 teeth = 64)."""
+    N = notation or Notation()
+    vws = [v for v in I["views"] if not v.get("sheet") and v.get("outline")]
+    out = {}
+    for it in I["items"]:
+        if it["type"] != "note":
+            continue
+        n = N.pattern_n(_text(it))
+        if not n or n < 2:
+            continue
+        vw = next((v for v in vws if v["name"] == it.get("view")), None)
+        box = it.get("box") or ((it["pos"] * 2) if it.get("pos") else None)
+        if vw is None and box:
+            near = sorted((_gap(box, v["outline"]), (v["outline"][2] - v["outline"][0]) * (v["outline"][3] - v["outline"][1]), i)
+                          for i, v in enumerate(vws) if v.get("page", 1) == it.get("page", 1))
+            if near and near[0][0] <= reach:
+                vw = vws[near[0][2]]
+        if vw is not None:
+            out[vw["name"]] = n
+    return out
+
+
+def feature_places(feats, items, kind, waived, views=None, notation=None, per_view=None):
     """Every place (chain of faces) of every FeatureManager fillet / chamfer feature must be called out:
       direct  - an R (fillet) / C or size (chamfer) annotation is attached to an edge of that place
       count   - an 'Nx' annotation on a place covers N places of the same size, side and direction:
                 first the same feature, then places hidden behind it in that view, then the nearest
       pattern - the annotation's 'Nx' equals the feature's pattern instances (places / seed places), e.g.
-                'R5 / 6x 포켓' on one pocket corner of a fillet patterned 6 times: all its places
+                'R5 / 6x 포켓' on one pocket corner of a fillet patterned 6 times: all its places;
+                or the annotation sits in a view that shows one instance of an 'N x 등간격' pattern (per_view,
+                see pattern_views) and its count x N is all the feature's places ('4x R1' x 16 teeth = 64)
       general - a free note states the size generally ('R0.5 이하', '지시하지 않은 모깎기 R3')
       waived  - waivers.json names the feature or the place id ('필렛3' / '필렛3#2')
       missing - none of the above: the drawing does not show this fillet / chamfer there."""
@@ -264,6 +322,12 @@ def feature_places(feats, items, kind, waived, views=None, notation=None):
         n, ns = _quantities(it, notation)
         seeds = sum(1 for c in f0["chains"] if c["via"] == [f0["name"]])
         total = len(f0["chains"])
+        m = (per_view or {}).get(it["view"])
+        if m and total > n and n * m == total:                                  # '4x R1' in a '16x 등간격' detail
+            for p, c, vals, f in allp:
+                if f is f0 and p["status"] == "missing":
+                    p["status"], p["by"] = "pattern", "%s (%dx per instance x %d instances)" % (desc(it), n, m)
+            continue
         if seeds and total > seeds and any(k * seeds == total for k in ns):     # 'Nx' = pattern instances
             for p, c, vals, f in allp:
                 if f is f0 and p["status"] == "missing":
@@ -303,6 +367,8 @@ def check(S, I, waivers=(), prefs=None):
     waived = {w["what"]: w.get("reason", "") for w in waivers}
     report = {"holes": [], "positions": {}, "radii": [], "fillets": [], "chamfers": [], "diameters": [], "waived": [], "notes": []}
     missing = 0
+    per_view = pattern_views(I, N)
+    report["pattern_views"] = per_view
 
     # ---------------------------------------------------------------- 1. hole sets
     callouts = []
@@ -335,8 +401,9 @@ def check(S, I, waivers=(), prefs=None):
                     mine.append(c)
                     break
         n_called = sum(c["n"] for c in mine)
+        n_inst = sum(c["n"] * per_view.get(c["d"].get("view"), 1) for c in mine)    # one instance of a pattern view
         problems = []
-        if n_called != hs["count"]:
+        if hs["count"] not in (n_called, n_inst):
             problems.append("callout quantity %d, part has %d" % (n_called, hs["count"]))
         for c in mine:
             plain = _text(c["d"])
@@ -495,7 +562,7 @@ def check(S, I, waivers=(), prefs=None):
 
     # ---------------------------------------------------------------- 4. FeatureManager fillets / chamfers, per place
     for kind in ("fillet", "chamfer"):
-        res = feature_places(S.get(kind + "_features", []), I["items"], kind, waived, views, N)
+        res = feature_places(S.get(kind + "_features", []), I["items"], kind, waived, views, N, per_view)
         report[kind + "s"] = res
         missing += sum(c["status"] == "missing" for f in res for c in f["places"])
 
@@ -517,6 +584,8 @@ def check(S, I, waivers=(), prefs=None):
 
 def text_report(R):
     L = ["COVERAGE  (missing: %d)" % R["missing_total"]]
+    for v, n in (R.get("pattern_views") or {}).items():
+        L.append("  pattern view %s: one instance of %dx (callouts there may count one instance)" % (v, n))
     for h in R["holes"]:
         L.append("  [%s] hole %-28s %s %s" % ("OK" if h["ok"] else "!!", h["set"], h["callouts"], "; ".join(h["problems"])))
     for a, p in R["positions"].items():

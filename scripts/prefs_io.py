@@ -44,6 +44,11 @@ SCHEMA = [
     ("주기 표기", "word_tap", "탭", "text", {"nonempty": True}),
     ("주기 표기", "depth_prefix", "깊이 앞말", "text", {"nonempty": True, "hint": "끝의 공백까지 그대로 씀. 비우면 깊이 숫자를 알아볼 수 없어 비울 수 없음"}),
     ("주기 표기", "pcd_format", "P.C.D 표기", "text", {"hint": "{d} = 지름, {a} = 피치각", "must": ["{d}", "{a}"]}),
+    ("주기 표기", "pattern_format", "등간격 패턴 표기", "text", {"hint": "{n} = 개수, {a} = 피치각. 앞에 이름이 붙음 (톱니 16x 등간격 (22.5°))", "must": ["{n}"]}),
+    ("주기 표기", "count_per_instance", "패턴 안 수량은 한 개 기준", "bool",
+     {"hint": "켜면 패턴 하나만 보여 주는 상세도 안의 주기는 한 개 안의 수량만 씀: 4x R1. 끄면 전체 수량: 64x R1"}),
+    ("CNC 검사", "cnc_check", "CNC 검사 켜기", "bool",
+     {"hint": "끄면 가공 불가 내부 R·언더컷·깊은 구멍 검사와 빨간 원(CNC-n)을 건너뜀. 얇은 면 표시(MDL-n)는 그대로"}),
     ("CNC 검사", "min_tool_radius_mm", "최소 공구 R (mm)", "float", {"min": 0.1, "max": 20}),
     ("CNC 검사", "max_depth_per_tool_dia", "깊이 / 공구 지름", "float", {"min": 1, "max": 20}),
     ("CNC 검사", "thin_face_mm", "얇은 면 기준 (mm)", "float", {"min": 0.1, "max": 10}),
@@ -401,6 +406,7 @@ def jobs(limit=200):
             row.update({"mismatch": (rep.get("mismatch") or 0) + (rep.get("lookup_failures") or 0),
                         "layout": len(rep.get("layout_issues") or []), "missing": cov.get("missing_total", 0),
                         "waived": len(cov.get("waived") or []), "cnc": len(cnc.get("issues") or []),
+                        "cnc_off": bool(cnc.get("cnc_off")),
                         "untouched": rep.get("part_untouched")})
         out.append(row)
     out.sort(key=lambda r: r["mtime"], reverse=True)

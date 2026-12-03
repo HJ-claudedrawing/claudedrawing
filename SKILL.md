@@ -91,6 +91,7 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
 - 주기 형식은 `references/callouts.md`와 선호 설정을 따른다.
   - `DP`, `관통`, `8x` 같은 표기 글자를 build.py에 직접 쓰지 않는다. `hole_call`·`tap_call`·`fillet_call`을 쓰거나, `lnote`·`below=` 글에는 `D.prefs["depth_prefix"]` 같은 설정 값을 넣는다.
   - 그래야 사용자가 표기를 바꿔도 도면이 같은 표기로 나온다. 누락 검사도 설정의 표기로 읽으므로 표기를 바꿔도 결과가 같다.
+- 등간격 패턴(톱니·슬롯 등)의 한 개만 확대한 상세도는 주기보다 먼저 `D.pattern_note(view, 16, at, "톱니")`를 단다. 그 상세도의 주기에는 전체 수량(64)을 넘긴다. 설정 `count_per_instance`(기본 true)에 따라 `4x R1`(한 개 기준) 또는 `64x R1`로 써지고, 누락 검사도 그렇게 센다(사용자 지시 2026-12-03).
 - 표제란은 `D.title({...}, scale="1:1")`로 채운다. 파트가 아니라 도면 속성에 쓴다.
 - 큰 파트를 여러 장에 나눌 때는 `Drawing(job, sheets=N)`과 `D.goto(k)`를 쓴다(`references/drawlib-api.md` "여러 장"). 단면의 부모 뷰는 같은 시트에 있어야 하므로, 단면만 모은 시트에는 작은 위치도를 놓고 거기서 자른다.
 - 주석 블록은 `D.notes([...])`, 저장은 `D.save()`로 한다.
@@ -111,6 +112,7 @@ python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 �
 | layout issues | `<work>/issues.png`(여러 장이면 `issues_2.png`…, 빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상 |
 | coverage missing | 빠진 치수·주기를 넣는다. 필렛·모따기 `MISSING 필렛5#3 at [...]`이면 그 곳이 끝에서 보이는 뷰에 `D.fillet_call`을 단다. 주석으로 대신했다면 `<work>/waivers.json`에 이유를 적는다(`{"what": "필렛5#3", ...}` 또는 피처 이름) |
 
+- 선호 설정 `cnc_check: false`면 CNC 검사(가공 불가 내부 R·언더컷·깊은 구멍)와 CNC 빨간 원을 건너뛴다. 얇은 면(MDL)은 그대로 본다. 보고에 "CNC 검사 꺼짐"이라고 적는다.
 - CNC 검사 결과는 실패가 아니다. 사용자에게 알릴 내용이다. PDF에 빨간 원 주석(CNC-1 …)으로 들어간다. 얇은 면은 `MDL-1 …`로 들어간다.
 - 판단 기준은 `references/cnc-rules.md`에 있다. 최소 공구 R과 깊이 비율은 선호 설정에서 읽는다.
 - 마지막에는 `<work>/sheet.png`와 확대 크롭을 **직접 눈으로 본다**:

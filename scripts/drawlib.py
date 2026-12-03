@@ -91,6 +91,7 @@ class Drawing:
         activate(self.sw, self.md)
         self.std = standard_views(self.md)
         self.LOG, self.records, self.ECACHE = [], [], {}
+        self._pattern = {}                         # view name -> N of its 'N x 등간격' note (pattern_note)
         self.edit = edit
         if edit:
             from swconn import open_rw
@@ -623,6 +624,33 @@ class Drawing:
     def _q(self, n):
         return self.prefs.get("qty_format", "{n}x ").replace("{n}", str(n)) if n > 1 else ""
 
+    def _per(self, v, n):
+        """the count to WRITE for n places in view v: in a view that shows one instance of an 'N x 등간격' pattern
+        (pattern_note) and with count_per_instance on, n / N ('64' -> '4x R1'); otherwise n"""
+        m = self._pattern.get(G(v, "Name"))
+        if not m or not self.prefs.get("count_per_instance", True):
+            return n
+        if n % m:
+            self.log("  note: %d is not a multiple of the %dx pattern in %s; written as is" % (n, m, G(v, "Name")))
+            return n
+        return n // m
+
+    def pattern_text(self, n, pitch=None, name=""):
+        """'톱니 16x 등간격 (22.5°)' in the user's pattern_format ({n} = count, {a} = pitch angle, default 360 / n)"""
+        fmt = self.prefs.get("pattern_format", "{n}x 등간격 ({a}°)")
+        t = fmt.replace("{n}", str(n)).replace("{a}", _num(pitch if pitch is not None else 360.0 / n))
+        return ((name + " ") if name else "") + t
+
+    def pattern_note(self, v, n, at, name="", pitch=None):
+        """note under a view that shows ONE instance of an equal-spacing pattern ('톱니 16x 등간격 (22.5°)', top-left
+        at `at` sheet mm). Call it before that view's callouts and pass them the TOTAL count: with count_per_instance
+        on they read one instance ('4x R1' for 64 = 4 x 16), off the total ('64x R1'). Coverage reads it back."""
+        self._pattern[G(v, "Name")] = int(n)
+        note = self.note(self.pattern_text(n, pitch, name), at[0], at[1])
+        if self.records and self.records[-1]["type"] == "note":
+            self.records[-1]["pattern"] = {"view": G(v, "Name"), "n": int(n)}
+        return note
+
     def hole_text(self, n, dia=None, thru=True, depth=None, cbore=None, csk=None, pcd=None, both_sides=False, tap=None):
         """returns (prefix, suffix, below) for a diameter dimension; tap -> use a leader note instead (see tap_call)"""
         word_thru = self.prefs.get("word_thru", "관통")
@@ -642,12 +670,12 @@ class Drawing:
     def hole_call(self, v, e, at, n, dia, thru=True, depth=None, cbore=None, csk=None, pcd=None, both_sides=False, label=None,
                   covers=None):
         """'8x Ø4.5 관통' / '4x Ø5 DP 10' / + '⌴ Ø8 ↧ 4.4' / 'P.C.D: Ø70, 120°' as one diameter dimension"""
-        pre, suf, below = self.hole_text(n, dia, thru, depth, cbore, csk, pcd, both_sides)
+        pre, suf, below = self.hole_text(self._per(v, n), dia, thru, depth, cbore, csk, pcd, both_sides)
         return self.dim(v, e, None, at, label or "call %dx Ø%s" % (n, _num(dia)), "dia", dia, prefix=pre, suffix=suf, below=below,
                         covers=covers or ["hole Ø%s" % _num(dia)])
 
     def radius_call(self, v, e, at, n, r, below=None, label=None, covers=None):
-        pre = self._q(n) + "R"
+        pre = self._q(self._per(v, n)) + "R"
         return self.dim(v, e, None, at, label or "%dx R%s" % (n, _num(r)), "rad", r, prefix=pre, below=below,
                         covers=covers or ["R%s" % _num(r)])
 
@@ -755,7 +783,8 @@ class Drawing:
     def fillet_call(self, v, pid, at, n=1, below=None, label=None, leader=False):
         """'Nx R3' on a FeatureManager fillet place: a radius dimension on its arc when the view sees it
         end-on and `at` is within the arc's sweep, otherwise (or leader=True) a leader note on one of its
-        edges. Coverage counts it for that place (+ n-1 alike)."""
+        edges. Coverage counts it for that place (+ n-1 alike). n = places it stands for (in a pattern_note view:
+        all of them, written per instance)."""
         f, c = self.fplace(pid)
         kind, e = self.fedge(v, pid)
         if e is None:
@@ -766,7 +795,7 @@ class Drawing:
             kind = "leader"
         if kind == "arc" and not leader:
             return self.radius_call(v, e, at, n, r, below=below, label=label or "%s %dx R%s" % (pid, n, _num(r)))
-        txt = "%sR%s" % (self._q(n), _num(r)) + ("\n" + below if below else "")
+        txt = "%sR%s" % (self._q(self._per(v, n)), _num(r)) + ("\n" + below if below else "")
         return self.lnote(v, e, txt, at, label or "%s %dx R%s" % (pid, n, _num(r)), covers=["R%s" % _num(r)],
                           pick=self.edge_mid(e))
 
@@ -777,14 +806,14 @@ class Drawing:
         if e is None:
             return None
         d = [x["value"] for x in f["dims"] if not x.get("angle")]
-        txt = text or "%sC%s" % (self._q(n), _num(d[0]))
+        txt = text or "%sC%s" % (self._q(self._per(v, n)), _num(d[0]))
         return self.lnote(v, e, txt, at, label or "%s %s" % (pid, txt.splitlines()[0]), pick=self.edge_mid(e))
 
     def tap_call(self, v, e, at, n, size, depth=None, label=None):
         """'4x M4 탭 DP 8' as a leader note (the model has no thread data; the size comes from the user)"""
         tap = self.prefs.get("word_tap", "탭")
         dp = self.prefs.get("depth_prefix", "DP ")
-        txt = "%s%s %s %s" % (self._q(n), size, tap, (dp + _num(depth)) if depth else self.prefs.get("word_thru", "관통"))
+        txt = "%s%s %s %s" % (self._q(self._per(v, n)), size, tap, (dp + _num(depth)) if depth else self.prefs.get("word_thru", "관통"))
         return self.lnote(v, e, txt, at, label or txt)
 
     def lnote(self, v, e, text, at, label, covers=None, pick=None):

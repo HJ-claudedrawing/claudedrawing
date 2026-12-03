@@ -5,7 +5,8 @@
 The part's faces and edges come from the file survey.py saved (%TEMP%/claudedrawing/_geometry/<sha256>.npz)
 while the part file is unchanged; --no-cache reads them from SolidWorks again.
 
-Flags (limits from preferences: min_tool_radius_mm, max_depth_per_tool_dia):
+Flags (limits from preferences: min_tool_radius_mm, max_depth_per_tool_dia; cnc_check: false skips all of these
+but the thin strips, and then the part geometry is not loaded at all):
   * sharp internal corner: a concave edge between two planar faces that no end mill can reach as a
     floor/wall corner (checked by casting rays from the corner along +-X/Y/Z: the tool has to come in
     along the normal of one of the two faces with nothing in the way), e.g. the vertical corners of a
@@ -129,7 +130,13 @@ def _in_face_dir(face, mid, t, n):
     return u
 
 
-def analyse(faces, edges, survey, prefs):
+def cnc_on(prefs):
+    """preferences cnc_check (default on); false turns off the machining checks and their CNC-k circles"""
+    v = prefs.get("cnc_check", True)
+    return v if isinstance(v, bool) else str(v).strip().lower() not in ("false", "no", "off", "0", "끄기")
+
+
+def _machining(faces, edges, survey, prefs):
     tris = geom.mesh(faces)
     rmin = float(prefs.get("min_tool_radius_mm", 1.0))
     kdep = float(prefs.get("max_depth_per_tool_dia", 5))
@@ -227,6 +234,12 @@ def analyse(faces, edges, survey, prefs):
         for h in hs["holes"]:
             if h["length"] > 10 * d:
                 issues.append({"kind": "deep_hole", "p": h["entry"], "axis": hs["axis"], "text": "Ø%s 구멍 깊이 %s > 10D" % (_num(d), _num(h["length"]))})
+    return issues
+
+
+def analyse(faces, edges, survey, prefs):
+    """machining issues (CNC-k; skipped when cnc_check is off) + thin strips from the survey (MDL-k, always)"""
+    issues = _machining(faces, edges, survey, prefs) if cnc_on(prefs) else []
     # ---- thin strips from the survey: usually a modelling leftover, printed as a double line (label MDL-k)
     for t in survey.get("thin_faces", []):
         issues.append({"kind": "thin_face", "p": t["center"], "axis": t["look"], "width": t["width"], "face": t["face"],
@@ -317,9 +330,10 @@ def part_geometry(job, use_cache=True):
 def run(job, pdf=True, use_cache=True):
     prefs = jobmod.load_prefs()
     S = json.load(open(os.path.join(job["work"], "survey.json"), encoding="utf-8"))
-    faces, edges = part_geometry(job, use_cache)
+    on = cnc_on(prefs)
+    faces, edges = part_geometry(job, use_cache) if on else ([], [])
     issues = analyse(faces, edges, S, prefs)
-    res = {"issues": issues, "marks": []}
+    res = {"issues": issues, "marks": [], "cnc_off": not on}
     if pdf and os.path.exists(job["drawing"]):
         ip = os.path.join(job["work"], "inventory.json")
         if os.path.exists(ip) and os.path.getmtime(ip) >= os.path.getmtime(job["drawing"]):
@@ -340,7 +354,7 @@ def run(job, pdf=True, use_cache=True):
 if __name__ == "__main__":
     jb = jobmod.load_job(sys.argv[1])
     R = run(jb, pdf="--no-pdf" not in sys.argv, use_cache="--no-cache" not in sys.argv)
-    print("CNC issues: %d" % len(R["issues"]))
+    print("CNC issues: %d%s" % (len(R["issues"]), "  (CNC check off in settings: model / MDL only)" if R["cnc_off"] else ""))
     for i in R["issues"]:
         print("  %-13s at %s  %s" % (i["kind"], i["p"], i["text"]))
     for m in R["marks"]:

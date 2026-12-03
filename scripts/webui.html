@@ -255,12 +255,12 @@ dialog p{margin:4px 0 0;color:var(--faint);font-size:12.5px}
         <div class="rows" id="g-치수"></div>
       </div>
       <div class="card">
-        <div class="card-h"><h2>주기 표기</h2><p>구멍·탭 콜아웃 글자</p></div>
+        <div class="card-h"><h2>주기 표기</h2><p>구멍·탭·패턴 콜아웃 글자</p></div>
         <div class="sample" id="sample"></div>
         <div class="rows" id="g-주기 표기"></div>
       </div>
       <div class="card"><div class="card-h"><h2>파일·시트</h2><p>저장 위치, 템플릿, 시트, 척도</p></div><div class="rows" id="g-파일·시트"></div></div>
-      <div class="card"><div class="card-h"><h2>CNC 검사</h2><p>PDF에 빨간 원으로 표시하는 기준</p></div><div class="rows" id="g-CNC 검사"></div></div>
+      <div class="card"><div class="card-h"><h2>CNC 검사</h2><p>켜기·끄기와 PDF에 빨간 원으로 표시하는 기준</p></div><div class="rows" id="g-CNC 검사"></div></div>
       <div class="card"><div class="card-h"><h2>출력</h2><p></p></div><div class="rows" id="g-출력"></div></div>
       <div class="card" id="card-기타" hidden><div class="card-h"><h2>기타</h2><p>화면에 이름이 없는 값</p></div><div class="rows" id="g-기타"></div></div>
       <div class="toolbar"><span class="grow"></span><button class="btn" id="allDefault">모두 기본값으로</button></div>
@@ -522,9 +522,11 @@ function renderRows(){
 }
 function renderSample(){
   const q = draft.qty_format ?? "{n}x ", th = draft.word_thru ?? "", tp = draft.word_tap ?? "", dp = draft.depth_prefix ?? "", pcd = draft.pcd_format ?? "";
+  const pat = draft.pattern_format ?? "{n}x 등간격 ({a}°)", per = draft.count_per_instance ?? true;
   const n = c => String(q).split("{n}").join(c);
   const items = [["관통 구멍", n("8") + "Ø4.5 " + th], ["막힌 구멍", n("4") + "Ø4.5 " + dp + "8"], ["탭", n("4") + "M4 " + tp + " " + dp + "8"],
-    ["원주 배치", n("3") + "Ø4.5 " + th + "\n⌴ Ø8 ↧ 4.4\n" + String(pcd).split("{d}").join("70").split("{a}").join("120")]];
+    ["원주 배치", n("3") + "Ø4.5 " + th + "\n⌴ Ø8 ↧ 4.4\n" + String(pcd).split("{d}").join("70").split("{a}").join("120")],
+    ["패턴 상세도", "톱니 " + String(pat).split("{n}").join("16").split("{a}").join("22.5") + "\n" + n(per ? "4" : "64") + "R1"]];
   const box = $("#sample"); box.textContent = "";
   for (const [t, s] of items) box.append(el("div", {}, el("small", {}, t), s));
 }
@@ -580,6 +582,7 @@ function pills(j){
   if (j.mismatch) out.push(el("span", {class:"pill bad"}, "불일치 " + j.mismatch));
   if (j.layout) out.push(el("span", {class:"pill bad"}, "배치 " + j.layout));
   if (j.missing) out.push(el("span", {class:"pill bad"}, "누락 " + j.missing));
+  if (j.cnc_off) out.push(el("span", {class:"pill", title:"이 도면은 CNC 검사를 끈 상태로 검사함"}, "CNC 끔"));
   if (j.cnc) out.push(el("span", {class:"pill warn", title:"가공 확인이 필요한 곳 (PDF의 빨간 원)"}, "CNC " + j.cnc));
   if (j.waived) out.push(el("span", {class:"pill", title:"waivers.json에 이유를 적고 예외로 둔 항목"}, "예외 " + j.waived));
   if (j.untouched === false) out.push(el("span", {class:"pill bad"}, "파트 변경됨"));

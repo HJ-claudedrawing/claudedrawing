@@ -24,10 +24,14 @@ import coverage as cov
 HOLE, DEG = "<MOD-DIAM>", "<MOD-DEG>"
 DEFAULT = dict(cov.DEFAULT_NOTATION)
 OTHERS = [
-    {"qty_format": "{n}-", "word_thru": "THRU", "word_tap": "TAP", "depth_prefix": "DEPTH ", "pcd_format": "PCD Ø{d} / {a}°"},
-    {"qty_format": "{n} EA ", "word_thru": "관통", "word_tap": "탭", "depth_prefix": "깊이 ", "pcd_format": "Ø{d} 원주 {a}° 간격"},
-    {"qty_format": "({n}) ", "word_thru": "THRU ALL", "word_tap": "TAP", "depth_prefix": "↧ ", "pcd_format": "(PCD {d}, {a}°)"},
-    {"qty_format": "{n}×", "word_thru": "通", "word_tap": "탭", "depth_prefix": "D=", "pcd_format": "P.C.D: Ø{d}, {a}°"},
+    {"qty_format": "{n}-", "word_thru": "THRU", "word_tap": "TAP", "depth_prefix": "DEPTH ", "pcd_format": "PCD Ø{d} / {a}°",
+     "pattern_format": "{n}-EQ SP ({a}°)"},
+    {"qty_format": "{n} EA ", "word_thru": "관통", "word_tap": "탭", "depth_prefix": "깊이 ", "pcd_format": "Ø{d} 원주 {a}° 간격",
+     "pattern_format": "등간격 {n}개"},
+    {"qty_format": "({n}) ", "word_thru": "THRU ALL", "word_tap": "TAP", "depth_prefix": "↧ ", "pcd_format": "(PCD {d}, {a}°)",
+     "pattern_format": "{n}x 등간격 ({a}°)"},
+    {"qty_format": "{n}×", "word_thru": "通", "word_tap": "탭", "depth_prefix": "D=", "pcd_format": "P.C.D: Ø{d}, {a}°",
+     "pattern_format": "{n}x 등간격"},
 ]
 results = []
 
@@ -92,18 +96,50 @@ for p in [DEFAULT] + OTHERS:
     check("%-16r thread size is not a quantity" % p["qty_format"], N.count("M12x1.5 %s %s" % (p["word_tap"], p["word_thru"])) == 1)
 
 
+# ----------------------------------------------------------------------------- 1b. pattern notes ('톱니 16x 등간격')
+print("\npattern notes: a detail of one instance may count one instance ('4x R1' x 16 = 64)")
+N = cov.Notation()
+check("default '톱니 16x 등간격 (22.5°)' -> 16", N.pattern_n("톱니 16x 등간격 (22.5%s)" % DEG) == 16)
+check("a 주석 line is not a pattern note", N.pattern_n("5. 귀 8개와 톱니 16개는 A-A 절단선(X축)에서 시작해 등간격") is None)
+check("a thread size is not a pattern note", N.pattern_n("4x M16x1.5 탭 관통") is None)
+for fmt, txt in (("{n}-EQ SP", "SLOT 16-EQ SP"), ("등간격 {n}개 ({a}°)", "톱니 등간격 16개 (22.5°)"), ("{n}x 등간격", "슬롯 16x 등간격")):
+    check("%-22r -> 16" % fmt, cov.Notation({"pattern_format": fmt}).pattern_n(txt) == 16)
+
+I = {"views": [{"name": "Sheet1", "sheet": True, "page": 1},
+               {"name": "T", "sheet": False, "outline": [20, 20, 220, 220], "page": 1},
+               {"name": "D", "sheet": False, "outline": [300, 100, 360, 160], "page": 1}],
+     "items": [{"view": "Sheet1", "page": 1, "type": "note", "text": "톱니 16x 등간격 (22.5°)", "box": [305, 84, 355, 92]},
+               {"view": "D", "page": 1, "type": "note", "text": "4x R1", "entities": [{"kind": "arc", "a": [0, 0, 0], "b": [0, 0, 0]}]}]}
+pv = cov.pattern_views(I)
+check("sheet note under detail D belongs to D", pv == {"D": 16}, pv)
+feats = [{"name": "F4", "r": 1.0, "chains": [{"id": "F4#%d" % i, "center": [i, 0, 0], "side": "in", "axes": ["z"], "r": [1.0],
+                                              "via": ["F4"] if i < 4 else ["CP6"], "surfaces": []} for i in range(64)]}]
+_touches = cov._touches
+cov._touches = lambda e, c: c["id"] == "F4#0"
+try:
+    for per, want, what in (({"D": 16}, 0, "with the pattern note: 64 covered"), ({}, 60, "without it: only 4 covered")):
+        res = cov.feature_places(feats, I["items"], "fillet", {}, {}, None, per)
+        miss = sum(p["status"] == "missing" for p in res[0]["places"])
+        check("'4x R1' %s" % what, miss == want, miss)
+finally:
+    cov._touches = _touches
+
+
 # ----------------------------------------------------------------------------- 2. real jobs, rewritten
 QTY_DEF = re.compile(r"(?<![\w.])(\d+)x ")
 PCD_DEF = re.compile(r"P\.C\.D: (<MOD-DIAM>|Ø)(\d+(?:\.\d+)?), (\d+(?:\.\d+)?)(<MOD-DEG>|°)")
+PAT_DEF = re.compile(r"(?<![\d.])(\d+)x 등간격 \((\d+(?:\.\d+)?)(?:<MOD-DEG>|°)\)")
 
 
 def renotate(s, p):
     """a callout written in the default notation, written again in notation p (what drawlib would have written)"""
     if not isinstance(s, str) or not s:
         return s
+    s = PAT_DEF.sub(lambda m: "\x00" + p["pattern_format"].replace("{n}", m.group(1)).replace("{a}", m.group(2)) + "\x00", s)
     s = PCD_DEF.sub(lambda m: p["pcd_format"].replace("Ø", m.group(1)).replace("°", m.group(4))
                     .replace("{d}", m.group(2)).replace("{a}", m.group(3)), s)
-    s = QTY_DEF.sub(lambda m: p["qty_format"].replace("{n}", m.group(1)), s)
+    parts = s.split("\x00")                                   # a pattern note keeps its own format
+    s = "".join(x if i % 2 else QTY_DEF.sub(lambda m: p["qty_format"].replace("{n}", m.group(1)), x) for i, x in enumerate(parts))
     s = s.replace(" " + DEFAULT["word_thru"], " " + p["word_thru"]).replace(" " + DEFAULT["word_tap"] + " ", " " + p["word_tap"] + " ")
     return re.sub(r"(?<![A-Za-z])DP (?=\d)", p["depth_prefix"], s)
 

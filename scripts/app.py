@@ -645,7 +645,8 @@ def cmd_jobs(n):
     print("%s %3s  %-16s %s" % (_pad("파트", 44), "v", "날짜", "검사 (불일치/배치/누락 · CNC)"))
     for r in rows:
         when = datetime.datetime.fromtimestamp(r["mtime"]).strftime("%Y-%m-%d %H:%M")
-        chk = ("%d/%d/%d · CNC %d%s" % (r["mismatch"], r["layout"], r["missing"], r["cnc"], "" if r["untouched"] else " · 파트 변경!")
+        chk = ("%d/%d/%d · CNC %s%s" % (r["mismatch"], r["layout"], r["missing"], "끔" if r.get("cnc_off") else r["cnc"],
+                                         "" if r["untouched"] else " · 파트 변경!")
                if r["checked"] else "검사 전")
         print("%s %3s  %-16s %s%s" % (_pad(r["part"][:30], 44), r["version"], when, chk, "" if r["has_pdf"] else "  (PDF 없음)"))
 
