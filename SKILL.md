@@ -95,6 +95,7 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
 - 표제란은 `D.title({...}, scale="1:1")`로 채운다. 파트가 아니라 도면 속성에 쓴다.
 - 큰 파트를 여러 장에 나눌 때는 `Drawing(job, sheets=N)`과 `D.goto(k)`를 쓴다(`references/drawlib-api.md` "여러 장"). 단면의 부모 뷰는 같은 시트에 있어야 하므로, 단면만 모은 시트에는 작은 위치도를 놓고 거기서 자른다.
 - 주석 블록은 `D.notes([...])`, 저장은 `D.save()`로 한다.
+  - 주석 블록은 오른쪽 위 수정 내용 표 아래, 표 왼쪽 선에 맞춰 놓인다(사용자 지시 2026-12-03, 설정 `notes_under_revision`·`notes_gap_mm`). 위치는 `D.notes_anchor()`(왼쪽 위 모서리)로 미리 알 수 있으니 뷰를 배치할 때 그 아래 자리를 비워 둔다.
 - 모든 치수에 `expect=` 값을 준다. 로그에 MISMATCH가 나오면 잘못 잡은 모서리다.
 
 ```

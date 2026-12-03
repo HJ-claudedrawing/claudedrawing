@@ -69,6 +69,24 @@ for k, v in NOTATION.items():                                # through the same 
 print(run(os.path.join(ROOT, "examples", "make_demo_parts.py"), PARTS)[-400:])
 sys.path.insert(0, S)
 import pdfout
+import cnc_check as cncmod
+import job as jobmod
+# the preferences the scripts below run with: a fresh home starts from the defaults (+ the test notation),
+# otherwise they are the user's own (read only)
+if "--fresh-home" in sys.argv:
+    PREFS = dict(jobmod.parse_front_matter(open(jobmod.DEFAULT_PREFS, encoding="utf-8").read())[0], **NOTATION)
+else:
+    PREFS = jobmod.load_prefs()
+CNC_ON = cncmod.cnc_on(PREFS)
+if not CNC_ON:
+    print("[SKIP] CNC checks: cnc_check is off in your settings (run with --fresh-home to test them)")
+
+
+def check_cnc(name, cond, detail=""):
+    if CNC_ON:
+        check(name, cond, detail)
+    else:
+        print("[SKIP] %s (cnc_check off)" % name)
 pdfout_meta = lambda p: pdfout.read_meta(p) or {}
 
 for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "build_demo_flange.py")):
@@ -77,7 +95,7 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     work = os.path.dirname(work)
     run(os.path.join(ROOT, "examples", build), work)
     fo = run(os.path.join(S, "finalize.py"), work, "--keep-sw", ok_codes=(0, 1))
-    check("%s: CNC check uses the survey's geometry (no re-read)" % part, "geometry from the survey cache" in fo,
+    check_cnc("%s: CNC check uses the survey's geometry (no re-read)" % part, "geometry from the survey cache" in fo,
           next((l for l in fo.splitlines() if "[cnc]" in l), "no [cnc] line"))
     rep = json.load(open(os.path.join(work, "report.json"), encoding="utf-8"))
     sv = json.load(open(os.path.join(work, "survey.json"), encoding="utf-8"))
@@ -102,6 +120,15 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     check(part + " notes block measured after its text height was set",
           bool(nb) and bool(ml) and abs(float(ml[-1][0]) - (nb[0][2] - nb[0][0])) < 2 and abs(float(ml[-1][1]) - (nb[0][3] - nb[0][1])) < 2,
           "build measured %s, drawing has %s" % (ml[-1:] , nb[:1]))
+    # the notes block goes under the top-right revision table, on its left line (user rule 2026-12-03)
+    tl = re.findall(r"NOTES block .* under the revision table, top-left \(([-\d.]+), ([-\d.]+)\)",
+                    open(os.path.join(work, "build.log"), encoding="utf-8").read())
+    if str(PREFS.get("notes_under_revision", True)).lower() in ("false", "no", "off", "0"):
+        print("[SKIP] %s notes block under the revision table (notes_under_revision off)" % part)
+    else:
+        check(part + " notes block under the revision table, on its left line",
+              bool(nb) and bool(tl) and abs(nb[0][0] - float(tl[-1][0])) < 1 and abs(nb[0][3] - float(tl[-1][1])) < 1,
+              "anchor %s, drawing has %s" % (tl[-1:], nb[:1]))
     if "--fresh-home" in sys.argv:
         m = re.findall(r"title: relinked .* set (\[.*\])", open(os.path.join(work, "build.log"), encoding="utf-8").read())
         if m and "'제도'" in m[-1]:
@@ -112,7 +139,7 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
             print("[SKIP] %s title: the template has no 제도 field, profile not used" % part)
     if part == "demo_bracket":
         kinds = [i["kind"] for i in rep["cnc"]["issues"]]
-        check("bracket CNC finds 4 sharp + 4 small R", kinds.count("sharp_corner") == 4 and kinds.count("small_radius") == 4, str(kinds))
+        check_cnc("bracket CNC finds 4 sharp + 4 small R", kinds.count("sharp_corner") == 4 and kinds.count("small_radius") == 4, str(kinds))
         # the cached geometry must give exactly what a fresh read from SolidWorks gives
         cj = os.path.join(work, "cnc.json")
         keep = open(cj, encoding="utf-8").read()

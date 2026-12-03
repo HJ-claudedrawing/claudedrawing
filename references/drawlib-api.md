@@ -83,7 +83,8 @@ D.title({...}, scale="1:1")                   # 모든 시트의 표제란을 �
 | 함수 | |
 |---|---|
 | `D.title({"도명": ..., "재질": ..., "단위": "mm", "열처리": "-"}, scale="1:1")` | 템플릿의 `$PRPSHEET`(파트 속성) 칸을 도면 속성 `$PRP`로 다시 연결해서 채운다. 파트는 안 건드림. 중량은 자동 |
-| `D.notes([...])` | 주석 블록 (기본 위치: 왼쪽 아래) |
+| `D.notes([...])` | 주석 블록. 기본: 오른쪽 위 수정 내용 표 아래, 표 왼쪽 선에 맞춤(`notes_gap_mm` 아래). 설정 `notes_under_revision: false`이거나 `left_x`/`bottom_y`를 주면 왼쪽 아래 |
+| `D.notes_anchor()` | 주석 블록 왼쪽 위 모서리 (x, y) 시트 mm. 표가 없거나 설정이 꺼져 있으면 None. 뷰 배치 때 이 아래를 비워 둔다 |
 | `D.note(text, left_x, top_y)` | 자유 노트 |
 | `D.save()` | job의 경로로 저장, `<work>/build.log`, `build_records.json` 기록, 내 도면 창 닫기 |
 

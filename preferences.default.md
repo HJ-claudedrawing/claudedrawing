@@ -15,6 +15,8 @@ max_stack: 3                        # mixed에서 한쪽에 쌓는 병렬 치수
 datum_symbols: true                 # 데이텀 기호(▲ A, B, C) 표시. 단, 쓰임이 있는 데이텀만(아래 2절 규칙)
 datum_letters: [A, B, C]
 text_height_mm: 3.2                 # 주기·노트 글자 높이
+notes_under_revision: true          # 주석 블록을 오른쪽 위 수정 내용 표 아래에, 표 왼쪽 선에 맞춰 둔다. false = 왼쪽 아래
+notes_gap_mm: 48                    # 수정 내용 표 아래 선부터 주석 블록 윗줄까지 간격
 
 qty_format: "{n}x "                 # 수량 표기 → "8x Ø4.5"
 word_thru: "관통"                   # 관통 구멍 → "8x Ø4.5 관통"
@@ -88,6 +90,7 @@ pdf_printer: "Microsoft Print to PDF"
 4. 미기입 형상은 3D 모델 기준
 ```
 
+- 주석 블록은 오른쪽 위 **수정 내용 표 아래**에 두고, 왼쪽 끝을 표의 왼쪽 선에 맞춘다(`D.notes`가 자동으로 함, 간격 `notes_gap_mm`). 뷰는 이 자리를 비워 두고 배치한다.
 - 후처리, 수량, 도번처럼 모르는 값은 비워 두고 보고서에서 사용자에게 묻는다.
 
 ## 5. 기타

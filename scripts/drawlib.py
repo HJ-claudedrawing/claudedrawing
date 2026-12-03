@@ -875,11 +875,43 @@ class Drawing:
                              "at": [left_x, top_y], "covers": covers or []})
         return n
 
+    def revision_table(self):
+        """the 수정 내용 (revisions) table of the sheet format: the blocked box in the frame's top-right corner, or None"""
+        fx0, fy0, fx1, fy1 = self.tinfo["frame"]
+        tb = [b for b in self.tinfo.get("blocked", []) if fx1 - b[2] < 2 and fy1 - b[3] < 2 and b[1] - fy0 > 20]
+        return max(tb, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])) if tb else None
+
+    def notes_anchor(self):
+        """where notes() puts the block's top-left corner by default (sheet mm), or None = bottom-left of the frame.
+        prefs notes_under_revision: left edge on the revision table's left line, notes_gap_mm below its bottom line.
+        Keep this corner free of views."""
+        if str(self.prefs.get("notes_under_revision", True)).strip().lower() in ("false", "no", "off", "0"):
+            return None
+        rt = self.revision_table()
+        if rt is None:
+            return None
+        return rt[0], rt[1] - float(self.prefs.get("notes_gap_mm", 48))
+
     @_live
     def notes(self, lines, left_x=None, bottom_y=None):
-        """the 주석 block; default: bottom-left of the frame, left of the title block"""
+        """the 주석 block. Default (notes_under_revision): under the revision table, on its left line.
+        Otherwise, or when left_x / bottom_y are given: bottom-left of the frame, left of the title block"""
         text = "\n".join(lines)
         fx0, fy0, fx1, fy1 = self.tinfo["frame"]
+        anc = self.notes_anchor() if left_x is None and bottom_y is None else None
+        if anc is not None:
+            n = self.note(text, anc[0], anc[1])
+            if n is not None:
+                ext = np.array(G(n, "GetExtent")) * 1000
+                over = ext[3] - (fx1 - 3)
+                if over > 0:                     # wider than the room right of the table's left line: pull it left
+                    an = G(n, "GetAnnotation")
+                    p = G(an, "GetPosition")
+                    G(an, "SetPosition2", p[0] - over / 1000, p[1], 0)
+                    self.log("  NOTES block %.0f mm wider than the room under the revision table: moved left" % over)
+                self.log("  NOTES block %.0f x %.0f mm under the revision table, top-left (%.1f, %.1f)"
+                         % (ext[3] - ext[0], ext[4] - ext[1], anc[0] - max(over, 0), anc[1]))
+            return n
         n = self.note(text, left_x if left_x is not None else fx0 + 5, fy1 - 5)
         if n is not None and bottom_y is not False:
             ext = np.array(G(n, "GetExtent")) * 1000
