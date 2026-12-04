@@ -60,7 +60,7 @@ def run(job, keep_sw=False, boxes=False):
     S = json.load(open(sf, encoding="utf-8"))
     wf = os.path.join(job["work"], "waivers.json")
     W = json.load(open(wf, encoding="utf-8")) if os.path.exists(wf) else []
-    cov = coverage.check(S, inv, W, jobmod.load_prefs())
+    cov = coverage.check(S, inv, W, jobmod.load_prefs(), *coverage.job_context(job, S))
     rep["coverage"] = cov
     cnc = cnc_check.run(job, pdf=True)
     rep["cnc"] = cnc

@@ -120,7 +120,8 @@ td:first-child{font-weight:600}
 <header>
   <h1>claudedrawing 사용 가이드</h1>
   <p class="lead">설치는 PC마다 한 번, 순서대로 하면 됩니다. 각 단계의 <b>할 일</b>을 PowerShell에 넣고, <b>결과</b>처럼 나오면 다음 단계로 넘어가세요.</p>
-  <div class="meta">2026-12-02 기준 · Windows + SolidWorks + Claude Code 또는 Codex(GPT)</div>
+  <div class="meta">2026-12-04 기준 · Windows + SolidWorks + Claude Code 또는 Codex(GPT)</div>
+  <p class="note"><b>Opus 5.5 xhigh 이상 권장</b> (최소 Opus 5.5 high). Claude로 쓸 때는 모델을 Opus 5.5, effort를 xhigh 이상으로 둡니다. 같은 파트를 effort만 바꿔 그렸더니 medium과 high는 더 빨랐지만 경사 리브 위치, 포켓 각도 같은 윤곽 치수를 빠뜨렸습니다(2026-12-04 비교).</p>
 </header>
 
 <section id="setup">
@@ -217,6 +218,7 @@ Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">←
     <p class="tip"><code>!</code>나 <code>✗</code> 줄이 있으면 그 아래 <code>→</code> 뒤의 명령을 그대로 실행하면 됩니다.</p>
     <span class="k">이제 쓰기</span>
     <p><b>Claude:</b> PowerShell에서 <code>claude</code> 실행 → <code>"C:\…\파트.SLDPRT" 가공 도면 그려줘</code></p>
+    <p class="tip"><b>Opus 5.5 xhigh 이상 권장.</b> 처음 한 번 Claude Code 안에서 <code>/model</code>로 <b>Opus 5.5</b>를 고르고, <code>/effort</code>로 <b>xhigh</b>(또는 max)를 고릅니다. 다음부터 그대로 유지됩니다.</p>
     <p><b>GPT:</b> 아래 명령으로 Codex를 연 뒤 → <code>$claudedrawing "C:\…\파트.SLDPRT" 가공 도면 그려줘</code></p>
 <pre><code>codex -s danger-full-access</code></pre>
     <p class="tip">처음 실행하면 <b>Sign in with ChatGPT</b>로 로그인합니다(ChatGPT Plus 이상). <code>-s danger-full-access</code>를 빼면 Codex가 명령을 다른 Windows 사용자로 실행해서 Python과 SolidWorks를 못 찾습니다. 이 모드에서는 Codex가 PC의 다른 파일에도 손댈 수 있으니 작업 폴더에서만 여세요.</p>

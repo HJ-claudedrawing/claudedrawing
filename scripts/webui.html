@@ -28,6 +28,10 @@ code,.mono{font-family:var(--mono);font-size:12.5px}
 h1{font-size:22px;line-height:1.25;margin:0 0 6px;letter-spacing:-.01em}
 h2{font-size:15px;margin:0;letter-spacing:-.005em}
 .lead{color:var(--muted);margin:0 0 20px;max-width:68ch}
+.model-req{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:-6px 0 20px;padding:10px 14px;border:1px solid var(--accent-line);
+  background:var(--accent-soft);border-radius:var(--r);font-size:13.5px;max-width:68ch}
+.model-req b{color:var(--ink)}
+.model-req span{color:var(--muted)}
 /* top bar */
 .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;
   height:56px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -249,6 +253,7 @@ dialog p{margin:4px 0 0;color:var(--faint);font-size:12.5px}
     <section class="tab on" id="tab-settings">
       <h1>설정</h1>
       <p class="lead">바꾼 값은 <code>preferences.md</code>에 저장되고 다음 도면부터 적용됩니다. 저장할 때마다 이전 파일을 백업하므로 <b>공유·백업</b>에서 되돌릴 수 있습니다.</p>
+      <div class="model-req" role="note"><b>AI 모델</b><span>최소: <b>Opus 5.5 high</b></span><span>권장: <b>Opus 5.5 xhigh 이상</b></span><span>Claude Code에서 <code>/model</code>, <code>/effort</code>로 고릅니다.</span></div>
       <div class="card">
         <div class="card-h"><h2>치수 방식</h2><p>위치 치수를 어떻게 넣을지 고릅니다</p></div>
         <div class="card-b"><div class="styles" id="styles"></div></div>

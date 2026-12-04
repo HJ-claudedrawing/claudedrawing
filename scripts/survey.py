@@ -770,7 +770,9 @@ def run(job, png=False):
          "chamfer_features": chamfers, "fillet_features": fillets, "thin_faces": thin, "non_principal_faces": others,
          "features": feats, "sketches": skets,
          "faces": [{"i": f["i"], "kind": f["kind"], "area": round(f["area"], 3), "box": f["box"],
-                    **({"n": np.round(f["n"], 5).tolist(), "axis": f["axis"], "pos": f["pos"]} if f["kind"] == "plane" else {}),
+                    "feature": owners.get(f["i"], (None,))[0],
+                    **({"n": np.round(f["n"], 5).tolist(), "axis": f["axis"], "pos": f["pos"],
+                        "p": np.round(f["p"], 4).tolist()} if f["kind"] == "plane" else {}),
                     **({"r": round(f["r"], 4), "ax": np.round(f["ax"], 5).tolist(), "org": np.round(f["org"], 4).tolist(),
                         "concave": f["concave"], "full": f["full"]} if f["kind"] == "cyl" else {})} for f in faces]}
     if png:

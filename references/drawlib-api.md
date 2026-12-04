@@ -55,7 +55,7 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.tap_call(v, circle, at, n, "M4", depth=8)` | `4x M4 탭 DP 8` (지시선 노트; 탭 규격은 사용자에게 받은 값) |
 | `D.lnote(v, edge, "text", at, "label")` | 모서리에 붙는 지시선 노트 |
 | `D.datum_tag(v, edge_or_dim, "A", at)` | 데이텀 기호. 면 데이텀 = 모서리, 축 데이텀 = Ø 치수(`dim()` 반환값) |
-| `D.sk_begin(v)` → `k, ks`; `D.cline(k, p0, p1)`, `D.ccircle(v, k, ks, c, r)`, `D.carc3(k, a, b, mid)`, `D.spoint(k, p)`; `D.sk_end()` | 뷰 스케치: 중심선, P.C.D 원, 가상 꼭짓점. 이것들끼리 치수 가능(각도 = 중심선 2개) |
+| `D.sk_begin(v)` → `k, ks`; `D.cline(k, p0, p1)`, `D.ccircle(v, k, ks, c, r)`, `D.carc3(k, a, b, mid)`, `D.spoint(k, p)`; `D.sk_end()` | 뷰 스케치: 중심선, P.C.D 원, 가상 꼭짓점. 이것들끼리 치수 가능(각도 = 중심선 2개). 필렛에 가린 경사면은 그 면의 연장선 위 두 점(가상 꼭짓점)을 `spoint`로 찍고 가로·세로 치수 2개를 주면 누락 검사 6번(경사면 윤곽)이 통과한다. 예: `P1 = D.spoint(k, (-32, 46, 50))`, `P2 = D.spoint(k, (5, 10, 50))`, `D.dim(F, P1, P2, at, "run 37", "h", 37)`, `D.dim(F, P1, P2, at2, "rise 36", "v", 36)` |
 | `D.centermarks(v, [circles])` | 중심 표시 |
 
 글자 위치 `at`은 시트 mm. 구멍 콜아웃은 구멍 바로 옆(10–25 mm), **위치 치수가 걸리지 않은 구멍**에 단다.

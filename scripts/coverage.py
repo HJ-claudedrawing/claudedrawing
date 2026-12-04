@@ -19,6 +19,14 @@ Checks
     mirror copies) needs an R / C callout attached to it, an 'Nx' callout of the same shape, a general
     note ('R0.5 이하', '지시하지 않은 모깎기 R3') or a waiver
  5. outer diameters (round parts) appear as a dimension value
+ 6. oblique planes (contour definition): a face that is not normal to x / y / z (a slanted rib, the side of
+    a radial pocket, a draft) needs its orientation AND position on the drawing: an angle dimension on one
+    of its edges, or two linear dimensions to points on it (its edges, or virtual sharps drawn with
+    D.spoint), or a leader note with an angle. A face parallel to a defined one needs only one linear dim
+    (its offset, e.g. a wall thickness). Faces of the same area (pattern / mirror copies) count as one group. A general note ('3D 모델 기준') does NOT cover it: either dimension it or waive it in
+    waivers.json ({"what": "oblique face 157", "reason": ...}). Chamfer / fillet faces, thin faces (MDL)
+    and faces under 5 mm2 are left out. (Checks 2 and 5 only see faces normal to an axis, so without this a
+    drawing passes with a slanted wall nobody located.)
 Anything not covered is listed with where it is in the model. Exit code 1 if something is missing.
 """
 import json
@@ -355,7 +363,144 @@ def feature_places(feats, items, kind, waived, views=None, notation=None, per_vi
     return out
 
 
-def check(S, I, waivers=(), prefs=None):
+OBLIQUE_MIN_AREA = 5.0          # mm2; smaller slanted faces are blends / residue, not contours to define
+SKETCH_REACH = 25.0             # mm; a sketch point (virtual sharp) may sit this far outside the face's box
+
+
+def _sketch_points(rec_ent):
+    """model points of a sketch entity in build_records.json: {'sketch': {'point': p} | {'cline': [p0, p1]} ...}"""
+    g = (rec_ent or {}).get("sketch") or {}
+    if "point" in g:
+        return [g["point"]]
+    if "cline" in g:
+        return list(g["cline"])
+    return []
+
+
+def _record_sketch_points(it, records):
+    """an inventory dimension attached to view-sketch entities has no model geometry in the inventory; take the
+    sketch points from the build record of the same view and value (records = build_records.json items)"""
+    if not records or it["type"] != "dim":
+        return []
+    if not any(str(e.get("kind", "")).startswith("type") for e in it.get("entities") or []):
+        return []
+    out = []
+    for r in records:
+        if r.get("type") != "dim" or r.get("value") is None or abs(r["value"] - (it.get("value") or 0)) > 0.011:
+            continue
+        if r.get("view") not in (it.get("view"), None) and it.get("view") not in ("Model", None):
+            continue
+        out.append([p for e in r.get("entities") or [] for p in _sketch_points(e)])
+    return out
+
+
+def oblique_faces(S, items, waived, records=None, planes=None):
+    """check 6. planes = {face index: (n, p)} for surveys made before survey.json kept a point per plane."""
+    skip = set(S.get("hole_faces") or []) | {t["face"] for t in S.get("thin_faces") or []}
+    for kind in ("chamfer_features", "fillet_features"):
+        for f in S.get(kind) or []:
+            for c in f.get("chains") or []:
+                skip |= set(c.get("faces") or [])
+    cand = [f for f in S["faces"] if f["kind"] == "plane" and f.get("axis") is None
+            and f["area"] >= OBLIQUE_MIN_AREA and f["i"] not in skip]
+    out = {"faces": [], "groups": [], "unchecked": []}
+    if not cand:
+        return out
+    anns = [it for it in items if it["type"] in ("dim", "note")]
+    res = {}
+    for f in cand:
+        if f.get("p") is not None:
+            n, p = f["n"], f["p"]
+        elif planes and f["i"] in planes:
+            n, p = planes[f["i"]]
+        else:
+            out["unchecked"].append(f["i"])
+            continue
+        s = {"kind": "plane", "n": np.asarray(n, float), "p": np.asarray(p, float), "box": f["box"]}
+        wide = dict(s, box=[b - SKETCH_REACH for b in f["box"][:3]] + [b + SKETCH_REACH for b in f["box"][3:]])
+        angle, linear, angle_note = [], [], []
+        for it in anns:
+            on = False
+            for e in it.get("entities") or []:
+                pts = _points(e)
+                if pts and all(geom.on_surface(q, s) for q in pts):
+                    on = True
+                    break
+            if not on:
+                on = any(pts and all(geom.on_surface(q, wide) for q in pts) for pts in _record_sketch_points(it, records))
+            if not on:
+                continue
+            if it["type"] == "note":
+                if "°" in _text(it):
+                    angle_note.append(it.get("name"))
+            elif it.get("dim_type") == 3:
+                angle.append(it.get("name"))
+            elif it.get("dim_type") not in (5, 6):
+                linear.append(it.get("name"))
+        how = ("angle %s" % angle[0]) if angle else ("angle note") if angle_note else \
+            ("dims %s" % ", ".join(sorted(set(linear))[:3])) if len(set(linear)) >= 2 else None
+        res[f["i"]] = {"face": f["i"], "area": f["area"], "n": np.round(np.asarray(n, float), 3).tolist(),
+                       "center": [round((f["box"][k] + f["box"][k + 3]) / 2, 2) for k in range(3)],
+                       "feature": f.get("feature"), "by": how, "touching": len(set(linear)) + len(angle) + len(angle_note),
+                       "_n": np.asarray(n, float), "_lin": sorted(set(linear))}
+    # a face parallel to a defined one takes its angle from it: one linear dim to it (an offset / thickness) is enough
+    for r in res.values():
+        if r["by"] or not r["_lin"]:
+            continue
+        par = next((q for q in res.values() if q["by"] and q is not r and abs(abs(float(np.dot(q["_n"], r["_n"]))) - 1) < 1e-3), None)
+        if par:
+            r["by"] = "dim %s, parallel to face %d" % (r["_lin"][0], par["face"])
+    for r in res.values():
+        r.pop("_n")
+        r.pop("_lin")
+    # pattern / mirror copies: same area -> one group
+    groups = []
+    for r in sorted(res.values(), key=lambda r: -r["area"]):
+        for g in groups:
+            if abs(g[0]["area"] - r["area"]) <= max(0.05, 0.005 * r["area"]):
+                g.append(r)
+                break
+        else:
+            groups.append([r])
+    for g in groups:
+        ids = [r["face"] for r in g]
+        feats = sorted({r["feature"] for r in g if r["feature"]})
+        by = next((r for r in g if r["by"]), None)
+        status = "defined" if by else "missing"
+        reason = None
+        if status == "missing":
+            for key in ["oblique face %d" % i for i in ids] + feats:
+                if key in waived:
+                    status, reason = "waived", waived[key]
+                    break
+        for r in g:
+            r["status"] = "defined" if r["by"] else ("alike" if by else status)
+        out["groups"].append({"faces": ids, "area": g[0]["area"], "n": g[0]["n"], "center": g[0]["center"], "features": feats,
+                              "status": status, "by": ("face %d: %s" % (by["face"], by["by"])) if by else None,
+                              "reason": reason, "touching": max(r["touching"] for r in g)})
+        out["faces"] += g
+    return out
+
+
+def job_context(job, S):
+    """(records, planes) for check(): the build records of this job, and plane points from the survey's geometry
+    cache when survey.json is older than the 'p' field (None when not needed or not available)"""
+    rf = os.path.join(job["work"], "build_records.json")
+    records = None
+    if os.path.exists(rf):
+        r = json.load(open(rf, encoding="utf-8"))
+        records = r if isinstance(r, list) else r.get("records")
+    planes = None
+    if any(f["kind"] == "plane" and f.get("axis") is None and "p" not in f for f in S.get("faces", [])):
+        sha = job.get("part_sha256")
+        got = geom.load_geometry(jobmod.geometry_cache(sha), sha) if sha else None
+        if got:
+            planes = {f["i"]: (f["n"], f["p"]) for f in got[0] if f.get("kind") == "plane" and "p" in f}
+    return records, planes
+
+
+def check(S, I, waivers=(), prefs=None, records=None, planes=None):
+    """records: build_records.json items (to read dims on view-sketch points); planes: {face: (n, p)} for old surveys"""
     prefs = prefs or {}
     N = Notation(prefs)
     views = {v["name"]: v for v in I["views"]}
@@ -578,6 +723,17 @@ def check(S, I, waivers=(), prefs=None):
             report["waived"].append({"what": what, "reason": waived[what]})
         report["diameters"].append({"dia": dia, "ok": bool(ok)})
         missing += not ok
+
+    # ---------------------------------------------------------------- 6. oblique planes (contour definition)
+    ob = oblique_faces(S, I["items"], waived, records, planes)
+    report["oblique"] = ob
+    for g in ob["groups"]:
+        if g["status"] == "waived":
+            report["waived"].append({"what": "oblique face %d" % g["faces"][0], "reason": g["reason"]})
+    missing += sum(g["status"] == "missing" for g in ob["groups"])
+    if ob["unchecked"]:
+        report["notes"].append("oblique faces %s not checked: survey.json has no plane point (run survey.py again)"
+                               % ob["unchecked"][:8])
     report["missing_total"] = missing
     return report
 
@@ -610,6 +766,14 @@ def text_report(R):
                                                           "  (no callout attached to this place)"))
     for d in R["diameters"]:
         L.append("  [%s] Ø%s" % ("OK" if d["ok"] else "!!", _num(d["dia"])))
+    for g in (R.get("oblique") or {}).get("groups", []):
+        tag = {"defined": "OK", "waived": "waived", "missing": "!!"}[g["status"]]
+        ids = "/".join(str(i) for i in g["faces"])
+        L.append("  [%s] oblique face %s  n %s  area %.1f  at %s%s  %s" % (
+            tag, ids, g["n"], g["area"], g["center"], ("  (" + ", ".join(g["features"]) + ")") if g["features"] else "",
+            g["by"] if g["status"] == "defined" else
+            ("NOT DEFINED: needs an angle dim on its edge, or 2 dims to points on it (edges / D.spoint virtual sharps); "
+             "%d dim(s) touch it now" % g["touching"]) if g["status"] == "missing" else ""))
     for w in R["waived"]:
         L.append("  [waived] %s: %s" % (w["what"], w["reason"]))
     for n in R["notes"]:
@@ -628,7 +792,7 @@ if __name__ == "__main__":
     json.dump(I, open(os.path.join(job["work"], "inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     wf = os.path.join(job["work"], "waivers.json")
     W = json.load(open(wf, encoding="utf-8")) if os.path.exists(wf) else []
-    R = check(S, I, W, jobmod.load_prefs())
+    R = check(S, I, W, jobmod.load_prefs(), *job_context(job, S))
     json.dump(R, open(os.path.join(job["work"], "coverage.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(text_report(R))
     sys.exit(1 if R["missing_total"] else 0)

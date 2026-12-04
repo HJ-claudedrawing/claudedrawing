@@ -33,7 +33,7 @@
 - SolidWorks(라이선스) 설치. 2025 SP5 한국어판에서 검증했고, 영문판은 뷰 이름 대응만 있고 미검증
 - Python 3.10 이상 + `pip install -r requirements.txt` (pywin32, numpy, pymupdf)
 - Windows 기본 프린터 "Microsoft Print to PDF"
-- AI 에이전트 하나: Claude Code, 또는 Codex CLI(GPT, ChatGPT Plus 이상 계정). Codex는 `codex -s danger-full-access`로 실행해야 합니다(아래 "Codex(GPT)로 쓰기")
+- AI 에이전트 하나: Claude Code(최소 Opus 5.5 high, **Opus 5.5 xhigh 이상 권장**), 또는 Codex CLI(GPT, ChatGPT Plus 이상 계정). Codex는 `codex -s danger-full-access`로 실행해야 합니다(아래 "Codex(GPT)로 쓰기")
 
 ## 설치
 
