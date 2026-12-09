@@ -128,7 +128,7 @@ td:first-child{font-weight:600}
 <header>
   <h1>claudedrawing 사용 가이드</h1>
   <p class="lead">설치는 PC마다 한 번, 순서대로 하면 됩니다. 각 단계의 <b>할 일</b>을 PowerShell에 넣고, <b>결과</b>처럼 나오면 다음 단계로 넘어가세요.</p>
-  <div class="meta">2026-12-07 기준 · Windows + SolidWorks + Claude Code 또는 Codex(GPT)</div>
+  <div class="meta">2026-12-09 기준 · Windows + SolidWorks + Claude Code 또는 Codex(GPT)</div>
   <p class="note"><b>Opus 5.5 xhigh 이상 권장</b> (최소 Opus 5.5 high). Claude로 쓸 때는 모델을 Opus 5.5, effort를 xhigh 이상으로 둡니다. 같은 파트를 effort만 바꿔 그렸더니 medium과 high는 더 빨랐지만 경사 리브 위치, 포켓 각도 같은 윤곽 치수를 빠뜨렸습니다(2026-12-04 비교).</p>
 </header>
 
@@ -277,14 +277,14 @@ Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">←
 
 <section id="draw">
 <h2>설정 화면에서 바로 그리기</h2>
-<p class="sub">터미널에 명령을 치지 않고, 설정 화면의 <b>도면 그리기</b> 탭에서 파트만 고르면 Claude가 도면을 끝까지 그립니다. 한 번에 한 장씩 그리고, 나머지는 대기열에서 기다립니다. 지금은 Claude만 됩니다(GPT는 준비 중).</p>
+<p class="sub">터미널에 명령을 치지 않고, 설정 화면의 <b>도면 그리기</b> 탭에서 파트만 고르면 Claude나 GPT가 도면을 끝까지 그립니다. 한 번에 한 장씩 그리고, 나머지는 대기열에서 기다립니다.</p>
 <ol class="steps">
   <li id="d-login">
-    <h3>Claude 로그인</h3>
+    <h3>Claude 또는 GPT 로그인</h3>
     <span class="k">할 일</span>
-    <p><code>claudedrawing settings</code> → 첫 탭 <b>도면 그리기</b> → <b>1. AI 로그인</b>에서 Claude가 <b>로그인됨</b>인지 봅니다. 아니면 <b>로그인</b>을 누릅니다.</p>
+    <p><code>claudedrawing settings</code> → 첫 탭 <b>도면 그리기</b> → <b>1. AI 로그인</b>에서 쓸 AI가 <b>로그인됨</b>인지 봅니다. 아니면 그 줄의 <b>로그인</b>을 누릅니다. 둘 중 하나만 로그인해도 됩니다.</p>
     <span class="k">결과</span>
-    <p>새 창에서 Claude Code 로그인이 시작되고 브라우저가 열립니다. 승인하면 몇 초 뒤 화면이 <b>로그인됨 · Pro 플랜</b>처럼 바뀝니다. 비밀번호는 설정 화면이 받지 않습니다(Claude Code의 공식 로그인).</p>
+    <p>새 창에서 공식 로그인(Claude Code는 <code>claude auth login</code>, GPT는 <code>codex login</code>)이 시작되고 브라우저가 열립니다. 승인하면 몇 초 뒤 화면이 <b>로그인됨 · Pro 플랜</b>, <b>로그인됨 (ChatGPT 계정)</b>처럼 바뀝니다. 비밀번호는 설정 화면이 받지 않습니다.</p>
   </li>
   <li id="d-ws">
     <h3>작업 폴더 만들기</h3>
@@ -297,16 +297,17 @@ Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">←
   <li id="d-go">
     <h3>파트 고르고 시작</h3>
     <span class="k">할 일</span>
-    <p><b>3. 새 도면</b>에서 <b>찾아보기</b>로 <code>.SLDPRT</code>를 고릅니다(여러 개 고르면 차례로 그림). 모델 Opus 5.5, effort <b>xhigh</b>(기본값)를 확인하고 <b>그리기 시작</b>. 필요하면 추가 지시(예: <code>A2 시트로</code>)를 적습니다.</p>
+    <p><b>3. 새 도면</b>에서 <b>찾아보기</b>로 <code>.SLDPRT</code>를 고릅니다(여러 개 고르면 차례로 그림). <b>AI</b>에서 Claude나 GPT를 고르고, 모델(Claude는 Opus 5.5, GPT는 목록의 맨 위가 최신)과 effort <b>xhigh</b>(기본값)를 확인한 뒤 <b>그리기 시작</b>. 필요하면 추가 지시(예: <code>A2 시트로</code>)를 적습니다.</p>
     <span class="k">결과</span>
-    <p><b>지금 그리는 도면</b> 카드가 나타납니다. 한 장에 보통 10~30분 걸리고, 로그인한 Claude 플랜의 사용량을 씁니다. 그동안 SolidWorks가 하나 더 최소화된 채 뜹니다. 열어 둔 SolidWorks와 파트 파일은 건드리지 않습니다.</p>
+    <p><b>지금 그리는 도면</b> 카드가 나타납니다. 한 장에 보통 10~30분 걸리고, 로그인한 Claude 플랜이나 ChatGPT 플랜의 사용량을 씁니다. GPT도 Claude와 같은 작업 폴더 규칙과 안전장치로 그립니다. 그동안 SolidWorks가 하나 더 최소화된 채 뜹니다. 열어 둔 SolidWorks와 파트 파일은 건드리지 않습니다.</p>
+    <p class="tip">AI가 파트를 보고 도면 작성을 거절하면(예: GPT는 무기 체계 부품의 제작 도면을 거절할 수 있음) 실행 기록에 <b>도면 없이 끝남</b>으로 남고, <b>자세히</b>에 AI가 적은 이유가 나옵니다.</p>
   </li>
   <li id="d-watch">
     <h3>진행 보기·중지</h3>
     <span class="k">할 일</span>
-    <p>카드에서 경과 시간, 단계(조사 → 빌드 → 검사 → 정리), 5시간 사용 한도, 작업 기록을 봅니다. 멈추려면 <b>중지</b>를 두 번 누릅니다.</p>
+    <p>카드에서 경과 시간, 단계(조사 → 빌드 → 검사 → 정리), 사용 한도(Claude는 5시간, GPT는 주간 등 계정에 따라), 작업 기록을 봅니다. 멈추려면 <b>중지</b>를 두 번 누릅니다.</p>
     <span class="k">결과</span>
-    <p>중지하면 Claude가 멈추고, 띄웠던 SolidWorks를 정리한 뒤 <b>실행 기록</b>에 <b>중지됨</b>으로 남습니다. <b>이어서 하기</b>를 누르면 같은 대화를 이어 남은 일을 합니다. 사용 한도에 걸린 경우(<b>한도 도달</b>)도 한도가 풀린 뒤 같은 버튼으로 계속합니다.</p>
+    <p>중지하면 AI가 멈추고, 띄웠던 SolidWorks를 정리한 뒤 <b>실행 기록</b>에 <b>중지됨</b>으로 남습니다. <b>이어서 하기</b>를 누르면 같은 대화를 이어 남은 일을 합니다. 사용 한도에 걸린 경우(<b>한도 도달</b>)도 한도가 풀린 뒤 같은 버튼으로 계속합니다.</p>
   </li>
   <li id="d-answer">
     <h3>질문에 답하기</h3>

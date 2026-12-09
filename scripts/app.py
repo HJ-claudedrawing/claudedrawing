@@ -533,13 +533,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "ping":
             return {"ok": True}
         if path == "agent":
-            return {"claude": runmod.claude_status(force="force" in q), "codex": {"installed": bool(shutil.which("codex")), "held": True}}
+            return {"claude": runmod.claude_status(force="force" in q), "gpt": runmod.gpt_status(force="force" in q)}
         if path == "workspace":
             return runmod.workspace_info()
         if path == "runs":
             rn = self.server.runner
-            return {"runs": [rn.summary(r) for r in rn.all()[:60]], "models": runmod.MODELS, "efforts": runmod.EFFORTS, "default": runmod.DEFAULT,
-                    "workspace": jobmod.workspace()}
+            return {"runs": [rn.summary(r) for r in rn.all()[:60]], "agents": runmod.agents_info(), "workspace": jobmod.workspace()}
         if path == "run":
             return self.server.runner.detail((q.get("id") or [""])[0])
         raise ValueError("unknown: " + path)
@@ -573,7 +572,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             os.startfile(p)
             return {"ok": True}
         if path == "agent/login":
-            runmod.claude_login()
+            (runmod.gpt_login if b.get("agent") == "gpt" else runmod.claude_login)()
             return {"ok": True}
         if path == "pick":
             kind = "part" if b.get("kind") == "part" else "folder"
@@ -590,9 +589,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             parts = [runmod.check_part(x) for x in (b.get("parts") or [])]
             if not parts:
                 raise ValueError("파트를 고르세요")
-            if not runmod.claude_status().get("logged_in"):
-                raise ValueError("Claude에 먼저 로그인하세요")
-            runs = [self.server.runner.enqueue("draw", x, b.get("model"), b.get("effort"), b.get("note")) for x in parts]
+            agent = "gpt" if b.get("agent") == "gpt" else "claude"
+            if not runmod.agent_status(agent).get("logged_in"):
+                raise ValueError("%s에 먼저 로그인하세요" % runmod.AGENT_NAMES[agent])
+            runs = [self.server.runner.enqueue("draw", x, b.get("model"), b.get("effort"), b.get("note"), agent=agent) for x in parts]
+            runmod.remember("last_agent", agent)
             runmod.remember("last_part_dir", os.path.dirname(parts[-1]))
             return {"ok": True, "ids": [r["id"] for r in runs]}
         if path == "runs/stop":

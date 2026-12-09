@@ -13,8 +13,14 @@ Rule (user, 2026-12-07): everything inside the dedicated work folder is allowed.
 
 This is a guard against accidents, not a sandbox: a python script may still do anything the user's account can.
 
+The same hook serves Codex (GPT) runs (`codex exec`, hooks passed with -c). Codex names its shell tool "Bash" but on
+Windows runs the command in PowerShell, and edits files with "apply_patch" (the patch text names every file).
+Codex lets a tool through when the hook itself fails, so runner.py checks guard.log and stops a run whose tools were
+not seen here.
+
     stdin : the hook JSON (tool_name, tool_input, cwd ...)
-    env   : CLAUDEDRAWING_WORKSPACE (required), CLAUDEDRAWING_RUN_DIR (decision log), CLAUDEDRAWING_OUTPUT_ROOT
+    env   : CLAUDEDRAWING_WORKSPACE (required), CLAUDEDRAWING_RUN_DIR (decision log), CLAUDEDRAWING_OUTPUT_ROOT,
+            CLAUDEDRAWING_AGENT (gpt: commands are PowerShell)
     python runguard.py --check <tool> <json>     test one decision from the command line
 """
 import json
@@ -32,16 +38,20 @@ PYTHON = {"python", "python3", "py", "pythonw", "python3.12", "python3.11", "pyt
 BASH_READ = {"cd", "pushd", "popd", "pwd", "ls", "dir", "cat", "head", "tail", "echo", "printf", "wc", "grep", "egrep", "sort",
              "uniq", "cut", "tr", "true", "false", "test", "[", "date", "which", "file", "stat", "du", "diff", "jq", "xxd", "od",
              "basename", "dirname", "realpath", "cygpath", "sleep", "export", "type", "find", "sed", "awk", "tee", "column",
-             "nl", "less", "more", "md5sum", "sha256sum", "set", "unset"}
+             "nl", "less", "more", "md5sum", "sha256sum", "set", "unset", "rg"}
 PS_READ = {"get-content", "gc", "cat", "type", "get-childitem", "gci", "ls", "dir", "select-object", "select", "select-string",
            "sls", "measure-object", "measure", "test-path", "get-item", "gi", "out-string", "format-list", "fl", "format-table",
            "ft", "sort-object", "sort", "write-output", "echo", "write-host", "get-date", "set-location", "cd", "sl", "pwd",
            "get-location", "resolve-path", "convertfrom-json", "convertto-json", "get-filehash", "start-sleep", "join-path",
-           "split-path", "get-itemproperty", "out-null"}
-ALWAYS = {"TodoWrite", "ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"}
+           "split-path", "get-itemproperty", "out-null", "rg", "findstr", "get-command", "gcm", "where", "where.exe",
+           "write-verbose", "get-culture", "get-process", "gps", "get-date", "get-psdrive"}
+ALWAYS = {"TodoWrite", "ToolSearch", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "update_plan"}
+ASK = {"AskUserQuestion", "request_user_input"}
+PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$", re.M)
 FILE_READ = {"Read": "file_path", "Glob": "path", "Grep": "path", "LS": "path"}
 FILE_WRITE = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 NULLS = {"/dev/null", "nul", "$null", "null"}
+HERE_STR = "__here_string__"
 
 
 def _norm(p, cwd):
@@ -73,13 +83,15 @@ def _slug(path):
 
 
 class Policy:
-    def __init__(self, ws, cwd=None, output_root=None):
+    def __init__(self, ws, cwd=None, output_root=None, agent=None):
         self.ws_raw = os.path.abspath(ws)
         self.cwd = cwd or self.ws_raw
+        self.agent = agent or os.environ.get("CLAUDEDRAWING_AGENT") or "claude"
         n = lambda p: _norm(p, self.cwd)
         self.write_roots = [n(self.ws_raw)]
         prefs = os.path.join(HOME, ".claude", "claudedrawing")
-        reads = [self.ws_raw, SKILL, os.path.join(HOME, ".claude", "skills", "claudedrawing"), prefs]
+        reads = [self.ws_raw, SKILL, os.path.join(HOME, ".claude", "skills", "claudedrawing"), prefs,
+                 os.path.join(HOME, ".agents", "skills", "claudedrawing")]
         a = self.ws_raw                      # Claude Code's own files for this folder (tool results, memory). Inside a git
         while True:                          # repo the project is the repo root, so every parent folder's entry counts
             reads.append(os.path.join(HOME, ".claude", "projects", _slug(a)))
@@ -100,11 +112,23 @@ class Policy:
 
     # ----------------------------------------------------------------- commands
     @staticmethod
-    def split(cmd):
-        """top-level segments split on ; && || | & and newlines, outside quotes. None if it uses command substitution."""
+    def split(cmd, ps=False):
+        """top-level segments split on ; && || | & and newlines, outside quotes. None if it uses command substitution.
+        ps: PowerShell, whose here-strings (@' ... '@ on their own lines) are data, not commands"""
         segs, cur, q, i, docs = [], [], None, 0, []
         while i < len(cmd):
             c = cmd[i]
+            if ps and not q and (cmd.startswith("@'", i) or cmd.startswith('@"', i)) and re.match(r"@['\"][ \t]*\r?\n", cmd[i:]):
+                quote = cmd[i + 1]
+                m = re.compile(r"\n" + re.escape(quote) + "@").search(cmd, i)
+                if not m:
+                    return None
+                body = cmd[i:m.start()]
+                if quote == '"' and ("$(" in body or "`" in body):    # an expandable here-string runs what is in $( )
+                    return None
+                cur.append(" " + HERE_STR + " ")
+                i = m.end()
+                continue
             if q:
                 if c == q:
                     q = None
@@ -213,7 +237,7 @@ class Policy:
         return list(lx)
 
     def command(self, cmd, shell):
-        segs = self.split(cmd)
+        segs = self.split(cmd, ps=shell == "powershell")
         if segs is None:
             return False, "명령 치환($( ), 백틱)은 쓸 수 없습니다. python 스크립트로 하세요."
         for seg in segs:
@@ -236,13 +260,15 @@ class Policy:
                     continue
                 if "{" in seg:
                     return False, "PowerShell 스크립트 블록({ })은 쓸 수 없습니다. python으로 하세요: %s" % seg[:120]
-            if not w:
+            if not w or w[0] == HERE_STR:                               # a here-string piped into python is data
                 continue
             exe = os.path.basename(w[0].replace("\\", "/")).lower()
             if exe.endswith(".exe"):
                 exe = exe[:-4]
             if exe in PYTHON or re.fullmatch(r"python\d+(\.\d+)?", exe):
                 continue
+            if exe == "rg" and any(a.startswith("--pre") for a in w[1:]):
+                return False, "rg --pre는 명령을 실행하므로 쓸 수 없습니다."
             if shell == "bash" and exe in BASH_READ:
                 bad = self._bash_side_effects(exe, w)
                 if bad:
@@ -275,9 +301,20 @@ class Policy:
         if tool == "Skill":
             name = str(inp.get("skill") or inp.get("name") or inp.get("command") or "")
             return ("claudedrawing" in name.lower(), "" if "claudedrawing" in name.lower() else "이 실행에서는 claudedrawing 스킬만 씁니다.")
-        if tool == "AskUserQuestion":
+        if tool in ASK:
             return False, ("백그라운드 실행이라 사용자에게 지금 물을 수 없습니다. 묻지 말고 계속 그리고, 질문은 "
                            "CLAUDEDRAWING_RUN_DIR의 questions.json에 적으세요 (SKILL.md 6절).")
+        if tool == "apply_patch":                                     # Codex: every file the patch touches
+            text = str(inp.get("command") or inp.get("input") or inp.get("patch") or "")
+            files = PATCH_FILE.findall(text)
+            if not files:
+                return False, "패치에서 고칠 파일을 찾지 못했습니다."
+            bad = [f for f in files if not self.can_write(f)]
+            return (not bad, "" if not bad else "파일은 작업 폴더(%s) 안에만 쓸 수 있습니다: %s" % (self.ws_raw, ", ".join(bad)))
+        if tool == "view_image":
+            p = inp.get("path") or inp.get("file_path")
+            ok = bool(p) and self.can_read(p)
+            return ok, "" if ok else "이 실행은 작업 폴더·스킬·설정·도면 폴더만 읽습니다: %s" % p
         if tool in FILE_WRITE:
             p = inp.get(FILE_WRITE[tool])
             ok = bool(p) and self.can_write(p)
@@ -291,7 +328,11 @@ class Policy:
             ok = self.can_read(p or self.cwd)
             return ok, "" if ok else "이 실행은 작업 폴더·스킬·설정·도면 폴더만 읽습니다: %s" % p
         if tool in ("Bash", "PowerShell"):
-            return self.command(str(inp.get("command") or ""), "powershell" if tool == "PowerShell" else "bash")
+            ps = tool == "PowerShell" or (self.agent == "gpt" and os.name == "nt")   # Codex runs "Bash" in PowerShell
+            cmd = inp.get("command")
+            if isinstance(cmd, list):                                 # an argv form, if a tool ever sends one
+                cmd = " ".join('"%s"' % a if " " in str(a) else str(a) for a in cmd)
+            return self.command(str(cmd or ""), "powershell" if ps else "bash")
         if tool in ("Agent", "Task"):
             return False, "하위 에이전트는 쓰지 않습니다. 직접 하세요."
         return False, "이 실행에서는 '%s' 도구를 쓰지 않습니다." % tool
@@ -310,6 +351,40 @@ def output_root():
         return base if base and "{part_dir}" not in od else None
     except Exception:
         return None
+
+
+def log_line(path, line):
+    """append one line whole. Codex runs tools in parallel, so several hooks write at once; without the lock their
+    lines interleave and runner.py (which counts the allowed lines) would miss one."""
+    data = (line.replace("\n", " ") + "\n").encode("utf-8")
+    lock = path + ".lock"
+    fd = None
+    for _ in range(300):                                     # up to ~3 s, then write anyway
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(lock) > 10:   # left by a killed hook
+                    os.remove(lock)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.01)
+        except OSError:
+            break
+    try:
+        with open(path, "ab") as f:
+            f.write(data)
+    except OSError:
+        pass
+    finally:
+        if fd is not None:
+            os.close(fd)
+            try:
+                os.remove(lock)
+            except OSError:
+                pass
 
 
 def main():
@@ -334,13 +409,10 @@ def main():
             ok, why = False, "runguard 오류: %s" % ex
     run_dir = os.environ.get("CLAUDEDRAWING_RUN_DIR")
     if run_dir:
-        try:
-            with open(os.path.join(run_dir, "guard.log"), "a", encoding="utf-8") as f:
-                f.write(json.dumps({"t": time.time(), "tool": tool, "ok": ok, "why": why,
-                                    "what": str(inp.get("command") or inp.get("file_path") or inp.get("path") or inp.get("skill") or "")[:300]},
-                                   ensure_ascii=False) + "\n")
-        except OSError:
-            pass
+        log_line(os.path.join(run_dir, "guard.log"),
+                 json.dumps({"t": time.time(), "tool": tool, "ok": ok, "why": why,
+                             "what": str(inp.get("command") or inp.get("file_path") or inp.get("path") or inp.get("skill") or "")[:300]},
+                            ensure_ascii=False))
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow" if ok else "deny",
                                   "permissionDecisionReason": why or "claudedrawing 작업 폴더 규칙"}}
     sys.stdout.write(json.dumps(out))                    # ASCII only: no code-page surprises

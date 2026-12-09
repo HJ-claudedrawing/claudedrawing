@@ -101,12 +101,17 @@ claudedrawing finish       # claudedrawing이 띄운 SolidWorks만 닫기
 
 ### 설정 화면에서 바로 그리기 (`scripts/runner.py`, `scripts/runguard.py`)
 
-- **작업 폴더:** 처음에 전용 폴더를 하나 정합니다(비어 있거나 새 폴더만). AI는 이 폴더 안에서만 파일을 쓰고, 명령은 python과 읽기 명령만 실행합니다. 이 규칙은 Claude Code의 PreToolUse 훅(`runguard.py`)과 `--permission-mode dontAsk`로 강제합니다. 사고 방지 장치이지 샌드박스는 아닙니다(python 스크립트는 사용자 권한으로 돕니다).
+- **작업 폴더:** 처음에 전용 폴더를 하나 정합니다(비어 있거나 새 폴더만). AI는 이 폴더 안에서만 파일을 쓰고, 명령은 python과 읽기 명령만 실행합니다. 이 규칙은 PreToolUse 훅(`runguard.py`)으로 강제합니다. Claude Code는 `--permission-mode dontAsk`도 함께 씁니다. 사고 방지 장치이지 샌드박스는 아닙니다(python 스크립트는 사용자 권한으로 돕니다).
 - **실행:** `claude -p --output-format stream-json --model claude-opus-5-5 --effort xhigh` 를 작업 폴더에서, `TEMP=<작업 폴더>\tmp`로 실행합니다. 그래서 job 폴더와 내 SolidWorks 상태 파일도 작업 폴더 안에 생깁니다. MCP 서버와 Chrome 연결은 끕니다.
 - **질문:** 백그라운드 실행은 묻지 않고 끝까지 그린 뒤, 물을 것을 `runs/<id>/questions.json`에 적습니다(SKILL.md 6절). 화면에서 답하면 같은 세션(`--resume`)으로 새 버전을 그립니다.
 - **기록:** `<작업 폴더>\runs\<id>\`에 `run.json`(상태·시간·토큰·사용 한도), `events.jsonl`(원본 스트림), `guard.log`(허용·차단), `prompt.txt`가 남습니다.
 - **중지·정리:** 중지하면 Claude와 그 하위 프로세스를 멈추고(SolidWorks 제외), `swconn.py finish`로 내 SolidWorks를 닫아 토글 10을 되돌립니다. 설정 화면이 비정상으로 꺼졌다면 다음에 열 때 남은 실행을 '중단됨'으로 정리합니다.
-- **GPT(Codex):** 보류. 화면에는 '준비 중'으로 보입니다.
+- **GPT(Codex):** 같은 화면에서 AI를 **GPT**로 고르면 `codex exec --json -m <모델> -c model_reasoning_effort=<effort>`로 그립니다. 작업 폴더·대기열·질문·이어서 하기·중지는 Claude와 같습니다.
+  - 로그인은 `codex login`(ChatGPT 계정)이고, 모델 목록은 `codex debug models`에서 읽습니다.
+  - SolidWorks가 Codex 샌드박스 안에서는 돌지 않아 샌드박스를 끄고(`--dangerously-bypass-approvals-and-sandbox`), 같은 `runguard.py`를 `-c hooks.PreToolUse=...`로 겁니다. Codex는 명령을 PowerShell로 돌리고 파일은 `apply_patch`로 고치므로, 훅이 둘 다 검사합니다.
+  - Codex는 훅이 실패하면 도구를 막지 않고 통과시킵니다. 그래서 `runner.py`가 도구가 시작될 때마다 `guard.log`에 훅 기록이 있는지 보고, 없으면 그 즉시 실행을 멈춥니다.
+  - 실행이 성공으로 끝났는데 새 job 폴더도 질문도 없으면 '도면 없이 끝남'으로 표시합니다. AI가 파트를 거절한 경우(예: GPT는 무기 체계 부품의 제작 도면을 거절할 수 있음)가 여기에 해당합니다.
+  - 사용 한도(주간 등)는 Codex 세션 파일(`$CODEX_HOME\sessions\…\rollout-*.jsonl`)의 `rate_limits`에서 읽습니다. 요금 환산은 Codex가 주지 않아 표시하지 않습니다.
 
 ## 사용 예
 
@@ -136,7 +141,7 @@ scripts/                 swconn(연결), job(이름·버전·선호), survey(조
 references/              API 함정, 주기 형식, 데이텀 전략, CNC 기준, 수정 루프, drawlib API
 examples/                데모 파트 생성기, 빌드 스크립트 예, 수정 스크립트 예
 scripts/app.py           login, settings(로컬 설정 화면 = webui.html), doctor, jobs, get/set, export/import, update
-scripts/runner.py        설정 화면에서 그리기: 작업 폴더, 대기열, claude -p 실행·중지·이어서, 질문
+scripts/runner.py        설정 화면에서 그리기: 작업 폴더, 대기열, claude -p / codex exec 실행·중지·이어서, 질문
 scripts/runguard.py      그 실행의 권한 훅 (작업 폴더 안 쓰기, python·읽기 명령만)
 scripts/prefs_io.py      preferences.md 읽기·쓰기(주석 유지), 백업, 내보내기·가져오기, 프로필
 bin/                     claudedrawing.cmd (Windows), claudedrawing (Git Bash)
@@ -150,8 +155,8 @@ tests/                   smoke.py (전체 흐름), fake_markup.py (사용자 표
 ```powershell
 python tests\smoke.py      # 데모 파트 생성 → 도면 → 검사 → 표시 → v2 → 비교 (SolidWorks 필요, 약 10분)
 python tests\app_test.py   # 설정 파일 읽기·쓰기, 백업, 가져오기, 설정 화면 서버 (SolidWorks 불필요, 수 초)
-python tests\webui_test.py # 설정 화면을 헤드리스 Edge로 눌러 보는 시험. 도면 그리기는 가짜 claude(tests/fake_claude.py)로 대기열·질문·답 흐름까지 (Edge 또는 Chrome 필요, 약 1분)
-python tests\runguard_test.py   # 설정 화면 실행의 권한 훅 판정 45가지 (SolidWorks 불필요, 수 초)
+python tests\webui_test.py # 설정 화면을 헤드리스 Edge로 눌러 보는 시험. 도면 그리기는 가짜 claude·codex(tests/fake_claude.py, fake_codex.py)로 대기열·질문·답 흐름과 훅 동작까지 (Edge 또는 Chrome 필요, 약 2분)
+python tests\runguard_test.py   # 설정 화면 실행의 권한 훅 판정 69가지 (Claude 45 + Codex 24, SolidWorks 불필요, 수 초)
 python tests\runner_test.py     # 설정 화면 실행의 단계 표시, 질문 파일 읽기, 작업 폴더 검사 (수 초)
 python tests\notation_test.py           # 주기 표기 5가지로 누락 검사 결과 비교 (SolidWorks 불필요, 수 초)
 python tests\smoke.py --fresh-home --notation   # 다른 주기 표기(6-Ø6.6 THRU, PCD Ø80 / 60°)로 전체 흐름
@@ -179,6 +184,6 @@ MIT. 자세한 내용은 `LICENSE`.
 - **Checks:** a coverage check verifies that every hole, face position and radius is defined. A CNC check marks internal corners an end mill cannot cut with red circles on the printed PDF.
 - **Revisions:** mark the PDF with circles and comments and only those places change in the next version. A before/after comparison proves nothing else moved.
 - **Settings app:** `python scripts/app.py login` sets up a local profile (name/department for the title block), checks GitHub access and the environment, and can add a `claudedrawing` command to PATH. `claudedrawing settings` opens a local page (127.0.0.1 only, per-run token) to pick the dimensioning style from pictures, edit preferences in a table, edit the rule text, see recent drawings with their check results, run the environment check, and export/import settings with automatic backups.
-- **Draw from the page:** the 도면 그리기 tab shows the Claude login, asks for a dedicated work folder, and runs `claude -p` (Opus 5.5, effort xhigh by default) on the chosen parts one at a time with a queue. A PreToolUse hook (`scripts/runguard.py`) lets the run write only inside the work folder and run only python and read-only commands. The run never stops to ask: its questions are shown on the page afterwards, and answering resumes the same session to make the next version. Stop, continue after a usage limit, elapsed time, tokens and plan usage are on the page. GPT/Codex is not offered there yet.
+- **Draw from the page:** the 도면 그리기 tab shows the Claude login, asks for a dedicated work folder, and runs `claude -p` (Opus 5.5, effort xhigh by default) on the chosen parts one at a time with a queue. A PreToolUse hook (`scripts/runguard.py`) lets the run write only inside the work folder and run only python and read-only commands. The run never stops to ask: its questions are shown on the page afterwards, and answering resumes the same session to make the next version. Stop, continue after a usage limit, elapsed time, tokens and plan usage are on the page. Pick **GPT** instead and the same flow runs `codex exec --json` (ChatGPT sign-in) with the same hook passed through `-c hooks.PreToolUse`; because Codex lets a tool through when a hook fails, the runner stops any run whose tool did not appear in the hook's log.
 
 Requires Windows, licensed SolidWorks, Python 3.10+ (pywin32, numpy, pymupdf) and Claude Code or Codex CLI. Install by cloning into `~/.claude/skills/claudedrawing`; `login` (or `claudedrawing link`) also links it into `~/.agents/skills` for Codex.

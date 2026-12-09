@@ -37,7 +37,8 @@ def main():
     os.makedirs(os.path.join(home, "parts"))
     open(os.path.join(home, "parts", "Fake_Part.SLDPRT"), "wb").write(b"not a real part")
     env = dict(os.environ, USERPROFILE=home, HOME=home, PYTHONUTF8="1", CD_SELFTEST="1",
-               CLAUDEDRAWING_AGENT_CMD=os.path.join(HERE, "fake_claude.py"), FAKE_CLAUDE_SECONDS="3")
+               CLAUDEDRAWING_AGENT_CMD=os.path.join(HERE, "fake_claude.py"), FAKE_CLAUDE_SECONDS="3",
+               CLAUDEDRAWING_CODEX_CMD=os.path.join(HERE, "fake_codex.py"), CODEX_HOME=os.path.join(home, ".codex"))
     srv = subprocess.Popen([sys.executable, os.path.join(SKILL, "scripts", "app.py"), "settings", "--no-browser"], env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
     try:

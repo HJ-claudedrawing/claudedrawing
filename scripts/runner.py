@@ -1,5 +1,5 @@
 """Draw from the settings page: a dedicated work folder, a queue that runs one drawing at a time, and headless
-Claude Code runs (`claude -p`) whose progress the page shows.
+agent runs whose progress the page shows: Claude Code (`claude -p`) or Codex for GPT (`codex exec`).
 
 Decided with the user (2026-12-07):
   - the user makes a dedicated work folder first; inside it the agent may do anything (runguard.py), nothing outside
@@ -8,7 +8,7 @@ Decided with the user (2026-12-07):
   - one run at a time, the rest wait in a queue
   - before a run the page says how long it may take and that it uses the signed-in Claude plan; after it, the time,
     tokens and plan usage are recorded; a run that hits the usage limit can be continued
-  - Claude only for now (GPT/Codex is on hold)
+  - Claude first; GPT (Codex CLI, ChatGPT sign-in) added 2026-12-09 with the same folder, queue, questions and guard
 
 Work folder layout:
     <ws>/.claudedrawing-workspace.json   marker (the folder is ours)
@@ -39,10 +39,14 @@ NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MODELS = [{"id": "claude-opus-5-5", "label": "Opus 5.5"}]
 EFFORTS = ["high", "xhigh", "max"]
 DEFAULT = {"model": "claude-opus-5-5", "effort": "xhigh"}
+GPT_FALLBACK = [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol"}]
+AGENT_NAMES = {"claude": "Claude", "gpt": "GPT"}
 ACTIVE = ("queued", "running")
 # a step counts only when python actually runs that script (not `wc -l finalize.py` or `grep ... build.py`)
 STEPS = [("survey", "조사"), ("probe", "빌드"), ("build", "빌드"), ("revise", "수정"), ("finalize", "검사"), ("swconn", "정리"), ("app", "정리")]
-STEP_RE = re.compile(r"\bpython[\w.]*(?:\.exe)?[\"']?\s+(?:-\w+\s+)*[\"']?[^\s\"';|&]*?\b(survey|probe|build|revise|finalize|swconn|app)\.py[\"']?"
+# python [-B] [-X utf8] [-u] then the script, bare or quoted (a quoted path may contain spaces)
+STEP_RE = re.compile(r"\bpython[\w.]*(?:\.exe)?[\"']?\s+(?:-[A-Za-z]+(?:\s+(?![-'\"])[\w.=]+(?=\s))?\s+)*"
+                     r"(?:'[^']*?|\"[^\"]*?|[^\s\"';|&]*?)\b(survey|probe|build|revise|finalize|swconn|app)\.py[\"']?"
                      r"(?=(\s+finish)?)", re.I)
 
 
@@ -117,6 +121,168 @@ def child_env_base():
     drop = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_AGENT_SDK_VERSION",
             "CLAUDE_CODE_EXECPATH")
     return {k: v for k, v in os.environ.items() if k not in drop and not k.startswith("CLAUDE_CODE_REMOTE")}
+
+
+# ----------------------------------------------------------------------------- Codex (GPT)
+def codex_cmd():
+    """argv prefix that starts the Codex CLI; tests point CLAUDEDRAWING_CODEX_CMD at a fake"""
+    fake = os.environ.get("CLAUDEDRAWING_CODEX_CMD")
+    if fake:
+        return [sys.executable, fake]
+    exe = shutil.which("codex")
+    return [exe] if exe else None
+
+
+_gauth = {"t": 0, "v": None}
+_gmodels = {"t": 0, "v": None}
+
+
+def gpt_status(force=False):
+    """{installed, logged_in, method, plan} from `codex login status` (cached 20 s). The plan comes from the last run's
+    rate-limit record (Codex does not print it here)."""
+    if not force and _gauth["v"] and now() - _gauth["t"] < 20:
+        return _gauth["v"]
+    cmd = codex_cmd()
+    if not cmd:
+        v = {"installed": False, "logged_in": False}
+    else:
+        rc, out = _run(cmd + ["login", "status"], 30, env=child_env_base())
+        txt = (out or "").strip()
+        logged = rc == 0 and bool(re.search(r"logged in", txt, re.I)) and not re.search(r"not logged in", txt, re.I)
+        method = "ChatGPT" if re.search(r"chatgpt", txt, re.I) else ("API key" if re.search(r"api key", txt, re.I) else None)
+        v = {"installed": True, "logged_in": logged, "method": method, "plan": _cfg().get("gpt_plan"),
+             "error": None if logged or rc is not None else txt[:300]}
+    _gauth.update(t=now(), v=v)
+    return v
+
+
+def gpt_login():
+    """open a console window running `codex login` (ChatGPT sign-in in the browser)"""
+    cmd = codex_cmd()
+    if not cmd:
+        raise RuntimeError("Codex CLI가 설치되어 있지 않습니다")
+    _gauth["v"] = None
+    subprocess.Popen(["cmd", "/k"] + cmd + ["login"], creationflags=subprocess.CREATE_NEW_CONSOLE, env=child_env_base())
+
+
+def gpt_models():
+    """the GPT models this Codex offers (`codex debug models`, shown ones that take our efforts), cached 10 min"""
+    if _gmodels["v"] and now() - _gmodels["t"] < 600:
+        return _gmodels["v"]
+    out_list = []
+    cmd = codex_cmd()
+    if cmd:
+        rc, out = _run(cmd + ["debug", "models"], 30, env=child_env_base())
+        try:
+            j = json.loads(out[out.index("{"):out.rindex("}") + 1])
+            ms = j.get("models", []) if isinstance(j, dict) else j
+            for m in ms:
+                levels = [x.get("effort") if isinstance(x, dict) else x for x in (m.get("supported_reasoning_levels") or [])]
+                if m.get("visibility", "list") == "list" and m.get("slug") and all(e in levels for e in EFFORTS):
+                    out_list.append({"id": m["slug"], "label": m.get("display_name") or m["slug"]})
+        except (ValueError, AttributeError, TypeError):
+            pass
+    _gmodels.update(t=now(), v=out_list or GPT_FALLBACK)
+    return _gmodels["v"]
+
+
+def agents_info():
+    """what the page offers per AI: models, efforts, default"""
+    g = gpt_models()
+    return {"claude": {"label": "Claude", "models": MODELS, "efforts": EFFORTS, "default": DEFAULT},
+            "gpt": {"label": "GPT", "models": g, "efforts": EFFORTS, "default": {"model": g[0]["id"], "effort": "xhigh"}}}
+
+
+def agent_status(agent, force=False):
+    return gpt_status(force) if agent == "gpt" else claude_status(force)
+
+
+def model_label(agent, model):
+    for m in agents_info().get(agent or "claude", {}).get("models", []):
+        if m["id"] == model:
+            return m["label"]
+    return model
+
+
+def codex_home():
+    return os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
+
+
+def codex_rate(thread_id):
+    """plan usage of a Codex run from its session file (the token_count events carry rate_limits)"""
+    if not thread_id or not re.fullmatch(r"[\w-]+", thread_id):
+        return None
+    import glob
+    files = glob.glob(os.path.join(codex_home(), "sessions", "*", "*", "*", "rollout-*%s.jsonl" % thread_id))
+    if not files:
+        return None
+    try:
+        with open(files[0], "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 600000))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        if '"rate_limits"' not in line:
+            continue
+        try:
+            rl = (json.loads(line).get("payload") or {}).get("rate_limits")
+        except ValueError:
+            continue
+        if not rl:
+            continue
+        wins = {}
+        for key in ("primary", "secondary"):
+            w = rl.get(key)
+            if not w or w.get("used_percent") is None:
+                continue
+            m = w.get("window_minutes")
+            name = {300: "five_hour", 10080: "seven_day"}.get(m, "%dm" % (m or 0))
+            wins[name] = {"used": float(w["used_percent"]) / 100, "resets": w.get("resets_at"), "minutes": m}
+        return {"status": "rejected" if rl.get("rate_limit_reached_type") else "allowed", "type": rl.get("rate_limit_reached_type"),
+                "windows": wins, "plan": rl.get("plan_type")}
+    return None
+
+
+def _short(p):
+    """8.3 path without spaces (Codex starts hook commands through a shell that mangles a quoted program name)"""
+    if " " not in p:
+        return p
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(p, buf, 1024) and " " not in buf.value:
+            return buf.value
+    except Exception:
+        pass
+    return None
+
+
+def guard_command(for_codex=False):
+    exe, script = sys.executable, os.path.join(HERE, "runguard.py")
+    if not for_codex:
+        return '"%s" "%s"' % (exe.replace("\\", "/"), script.replace("\\", "/"))
+    e, s = _short(exe), _short(script)
+    if not e:
+        raise RuntimeError("python 경로에 공백이 있어 Codex 안전장치를 걸 수 없습니다: %s" % exe)
+    return "%s %s" % (e.replace("\\", "/"), (s or '"%s"' % script).replace("\\", "/"))
+
+
+PS_WRAP = re.compile(r'^"?[^"]*?powershell(?:\.exe)?"?\s+(?:-\w+\s+)*-Command\s+(.*)$', re.I | re.S)
+
+
+def unwrap_ps(cmd):
+    """the command Codex ran, without its `powershell.exe -Command '...'` wrapper"""
+    m = PS_WRAP.match(cmd or "")
+    if not m:
+        return cmd
+    s = m.group(1).strip()
+    if len(s) >= 2 and s[0] == s[-1] == "'":
+        return s[1:-1].replace("''", "'")
+    if len(s) >= 2 and s[0] == s[-1] == '"':
+        return s[1:-1]
+    return s
 
 
 # ----------------------------------------------------------------------------- work folder
@@ -210,7 +376,7 @@ def workspace_info():
     ws = jobmod.workspace()
     cfg = _cfg()
     return {"path": ws, "configured": cfg.get("path"), "missing": bool(cfg.get("path") and not ws),
-            "default": default_folder(), "last_part_dir": cfg.get("last_part_dir")}
+            "default": default_folder(), "last_part_dir": cfg.get("last_part_dir"), "last_agent": cfg.get("last_agent")}
 
 
 # ----------------------------------------------------------------------------- native pickers
@@ -301,10 +467,20 @@ def _rel(p):
     return p.replace("\\", "/")
 
 
+def prompt_gpt(ws):
+    return ["",
+            "이 실행의 도구 규칙 (Codex):",
+            "- 명령은 PowerShell에서 실행된다. 변수 대입($x = ...), 스크립트 블록({ }), 파일을 쓰는 cmdlet, 명령 치환은 막혀 있다. "
+            "그런 일은 작업 폴더 안에 python 스크립트를 써서 python으로 실행한다.",
+            "- 파일은 apply_patch로 작업 폴더 안에만 만든다. build.py 같은 빌드 스크립트도 작업 폴더의 job 폴더(survey.py가 만든 곳)에 쓴다.",
+            "- 하위 에이전트, 웹, 사용자에게 묻는 도구는 쓰지 않는다."]
+
+
 def prompt_draw(run, ws):
     s = ["claudedrawing 스킬로 이 파트의 가공 도면을 그려라.",
          "파트: %s" % run["part"],
-         "파트 파일은 절대 수정하지 않는다."]
+         "파트 파일은 절대 수정하지 않는다.",
+         "스킬 위치: %s (SKILL.md를 먼저 끝까지 읽고 그대로 따른다. 필요한 references도 읽는다)" % _rel(SKILL)]
     if run.get("note"):
         s.append("사용자 추가 지시: %s" % run["note"])
     s += ["",
@@ -312,8 +488,12 @@ def prompt_draw(run, ws):
           "- 사용자에게 묻지 않는다. 검사가 0 / 0 / 0이 될 때까지 끝까지 그린다.",
           "- 물어야 할 것(얇은 면, 모르는 값, 판단이 갈리는 것)은 질문 파일에 모은다: %s" % _rel(os.path.join(run["dir"], "questions.json")),
           "- 파일은 작업 폴더(%s) 안에만 쓴다. 명령은 python 스크립트와 읽기 명령만 쓴다." % _rel(ws),
+          "- 단, 완성 도면(SLDDRW·PDF)은 스킬 스크립트가 job.json의 out_dir(설정의 저장 폴더)에 저장한다. 이것은 허용된 동작이다. "
+          "out_dir·drawing·pdf 경로나 템플릿 캐시 위치를 바꾸지 않는다.",
           "- 끝나면 내 SolidWorks를 닫는다(swconn.py finish 또는 --keep-sw 없이 finalize).",
           "- 마지막 응답은 SKILL.md 3절 보고를 짧게 쓴다."]
+    if run.get("agent") == "gpt":
+        s += prompt_gpt(ws)
     return "\n".join(s)
 
 
@@ -336,7 +516,8 @@ def prompt_answer(run, parent, ws):
 
 def prompt_continue(run, parent, ws):
     why = {"stopped": "사용자가 중지했다", "limit": "사용량 한도에 걸렸다", "failed": "오류로 끝났다",
-           "interrupted": "설정 화면이 닫혀 중단됐다"}.get(parent.get("status"), "중간에 멈췄다")
+           "interrupted": "설정 화면이 닫혀 중단됐다",
+           "nodraw": "도면을 만들지 않고 끝났다"}.get(parent.get("status"), "중간에 멈췄다")
     return "\n".join([
         "이전 실행이 끝나기 전에 멈췄다(%s). 이어서 끝까지 그려라." % why,
         "먼저 지금 상태를 확인한다: 마지막 job 폴더와 그 report.json, 이미 만든 SLDDRW/PDF. 내 SolidWorks는 닫혀 있다(get_sw가 새로 띄운다).",
@@ -397,15 +578,18 @@ class Runner:
             return bool(self.cur) or any(r.get("status") in ACTIVE for r in self.all())
 
     # ----------------------------------------------------------------- queueing
-    def enqueue(self, kind, part, model=None, effort=None, note="", parent=None, answers=None):
+    def enqueue(self, kind, part, model=None, effort=None, note="", parent=None, answers=None, agent="claude"):
         ws = jobmod.workspace()
         if not ws:
             raise ValueError("작업 폴더를 먼저 정하세요")
-        model = model or DEFAULT["model"]
-        effort = effort or DEFAULT["effort"]
-        if model not in [m["id"] for m in MODELS]:
+        info = agents_info().get(agent)
+        if not info:
+            raise ValueError("AI: %s" % agent)
+        model = model or info["default"]["model"]
+        effort = effort or info["default"]["effort"]
+        if model not in [m["id"] for m in info["models"]]:
             raise ValueError("모델: %s" % model)
-        if effort not in EFFORTS:
+        if effort not in info["efforts"]:
             raise ValueError("effort: %s" % effort)
         note = str(note or "").strip()[:2000]
         stem = re.sub(r"[^\w.-]+", "_", os.path.splitext(os.path.basename(part))[0])[:60]
@@ -414,7 +598,7 @@ class Runner:
         while os.path.exists(os.path.join(self.runs_dir(ws), rid)):
             rid, k = "%s_%d" % (base, k), k + 1
         run = {"id": rid, "kind": kind, "part": part, "part_stem": os.path.splitext(os.path.basename(part))[0],
-               "model": model, "effort": effort, "note": note, "parent": parent, "answers": answers or [],
+               "agent": agent, "model": model, "effort": effort, "note": note, "parent": parent, "answers": answers or [],
                "status": "queued", "created": now(), "started": None, "ended": None, "session_id": None,
                "dir": os.path.join(self.runs_dir(ws), rid), "step": "대기", "steps": [], "activity": [],
                "tools": 0, "denied": 0, "rate": None, "result": None, "questions": [], "error": None, "jobs": []}
@@ -431,7 +615,8 @@ class Runner:
         ans = [a for a in ans if a["answer"]]
         if not ans and not str(note or "").strip():
             raise ValueError("답을 하나 이상 적으세요")
-        run = self.enqueue("answer", parent["part"], parent["model"], parent["effort"], note, parent=rid, answers=ans)
+        run = self.enqueue("answer", parent["part"], parent["model"], parent["effort"], note, parent=rid, answers=ans,
+                           agent=parent.get("agent") or "claude")
         parent["answered_by"] = run["id"]
         with self.lock:
             self.save(parent)
@@ -439,9 +624,10 @@ class Runner:
 
     def resume(self, rid):
         parent = self.load(rid)
-        if parent.get("status") not in ("stopped", "limit", "failed", "interrupted") or parent.get("continued_by"):
+        if parent.get("status") not in ("stopped", "limit", "failed", "interrupted", "nodraw") or parent.get("continued_by"):
             raise ValueError("이어서 할 실행이 아닙니다 (%s)" % parent.get("status"))
-        run = self.enqueue("continue", parent["part"], parent["model"], parent["effort"], "", parent=rid)
+        run = self.enqueue("continue", parent["part"], parent["model"], parent["effort"], "", parent=rid,
+                           agent=parent.get("agent") or "claude")
         parent["continued_by"] = run["id"]
         with self.lock:
             self.save(parent)
@@ -481,21 +667,29 @@ class Runner:
 
     def _launch(self, run):
         ws = jobmod.workspace()
-        cmd = agent_cmd()
+        agent = run.get("agent") or "claude"
+        gpt = agent == "gpt"
+        cmd = codex_cmd() if gpt else agent_cmd()
         parent = self.load(run["parent"]) if run.get("parent") else None
         run.update(status="running", started=now(), step="시작", error=None)
         if not cmd:
-            return self._fail(run, "Claude Code를 찾지 못했습니다")
-        st = claude_status(force=True)
+            return self._fail(run, "Codex CLI를 찾지 못했습니다" if gpt else "Claude Code를 찾지 못했습니다")
+        st = agent_status(agent, force=True)
         if not st.get("logged_in"):
-            return self._fail(run, "Claude에 로그인되어 있지 않습니다")
+            return self._fail(run, "%s에 로그인되어 있지 않습니다" % AGENT_NAMES[agent])
         tmp = os.path.join(ws, "tmp")
         os.makedirs(tmp, exist_ok=True)
         os.makedirs(run["dir"], exist_ok=True)
-        settings = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "timeout": 30, "command": '"%s" "%s"' % (
-            sys.executable.replace("\\", "/"), os.path.join(HERE, "runguard.py").replace("\\", "/"))}]}]}}
+        try:
+            guard = guard_command(for_codex=gpt)
+        except RuntimeError as ex:
+            return self._fail(run, str(ex))
         sp = os.path.join(run["dir"], "settings.json")
-        json.dump(settings, open(sp, "w", encoding="utf-8"), indent=1)
+        if gpt:
+            json.dump({"codex_hook": guard}, open(sp, "w", encoding="utf-8"), indent=1)
+        else:
+            settings = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "timeout": 30, "command": guard}]}]}}
+            json.dump(settings, open(sp, "w", encoding="utf-8"), indent=1)
         if run["kind"] == "answer" and parent and parent.get("session_id"):
             prompt, resume = prompt_answer(run, parent, ws), parent["session_id"]
         elif run["kind"] == "continue" and parent and parent.get("session_id"):
@@ -504,24 +698,38 @@ class Runner:
             prompt, resume = prompt_draw(run, ws), None
             if run["kind"] == "answer" and parent:
                 prompt += "\n\n" + prompt_answer(run, parent, ws)
-        argv = cmd + ["-p", "--output-format", "stream-json", "--verbose", "--model", run["model"], "--effort", run["effort"],
-                      "--permission-mode", "dontAsk", "--settings", sp, "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-                      "--no-chrome", "--name", "claudedrawing " + run["part_stem"]]
-        if resume:
-            argv += ["--resume", resume]
-            run["session_id"] = resume
+        if gpt:
+            # no Codex sandbox: SolidWorks (COM, its registry and AppData) does not run inside it. The guard hook is the
+            # fence, as for Claude; runner checks that it really ran (Codex lets tools through when a hook fails).
+            hook = "hooks.PreToolUse=[{hooks=[{type='command',command='%s',timeout=30}]}]" % guard.replace("'", "")
+            argv = cmd + ["exec", "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
+                          "--dangerously-bypass-hook-trust", "-m", run["model"], "-c", 'model_reasoning_effort="%s"' % run["effort"],
+                          "-c", hook, "-c", 'web_search="disabled"']
+            if resume:
+                argv += ["resume", resume, "-"]
+                run["session_id"] = resume
+            else:
+                argv += ["-"]
+                run["session_id"] = None                              # Codex names the thread (thread.started)
         else:
-            run["session_id"] = str(uuid.uuid4())
-            argv += ["--session-id", run["session_id"]]
+            argv = cmd + ["-p", "--output-format", "stream-json", "--verbose", "--model", run["model"], "--effort", run["effort"],
+                          "--permission-mode", "dontAsk", "--settings", sp, "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+                          "--no-chrome", "--name", "claudedrawing " + run["part_stem"]]
+            if resume:
+                argv += ["--resume", resume]
+                run["session_id"] = resume
+            else:
+                run["session_id"] = str(uuid.uuid4())
+                argv += ["--session-id", run["session_id"]]
         env = child_env_base()
         env.update(TEMP=tmp, TMP=tmp, PYTHONUTF8="1", CLAUDEDRAWING_BACKGROUND="1", CLAUDEDRAWING_WORKSPACE=ws,
-                   CLAUDEDRAWING_RUN_DIR=run["dir"])
+                   CLAUDEDRAWING_RUN_DIR=run["dir"], CLAUDEDRAWING_AGENT=agent)
         open(os.path.join(run["dir"], "prompt.txt"), "w", encoding="utf-8").write(prompt)
         try:
             p = subprocess.Popen(argv, cwd=ws, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  creationflags=NOWIN)
         except OSError as ex:
-            return self._fail(run, "Claude Code를 실행하지 못했습니다: %s" % ex)
+            return self._fail(run, "%s를 실행하지 못했습니다: %s" % ("Codex CLI" if gpt else "Claude Code", ex))
         try:
             p.stdin.write(prompt.encode("utf-8"))
             p.stdin.close()
@@ -529,21 +737,29 @@ class Runner:
             pass
         run["pid"] = p.pid
         self.proc, self.cur, self.stopping = p, run, False
-        self._act("info", "시작: %s · %s" % (run["model"], run["effort"]))
+        self._act("info", "시작: %s · %s · %s" % (AGENT_NAMES[agent], model_label(agent, run["model"]), run["effort"]))
         self.save(run)
-        threading.Thread(target=self._stderr, args=(p, run["dir"]), daemon=True).start()
+        threading.Thread(target=self._stderr, args=(p, run), daemon=True).start()
         threading.Thread(target=self._reader, args=(p, run), daemon=True).start()
 
     def _fail(self, run, msg):
         run.update(status="failed", ended=now(), error=msg)
         self.save(run)
 
-    @staticmethod
-    def _stderr(p, d):
-        with open(os.path.join(d, "stderr.log"), "ab") as f:
+    DENIED_RE = re.compile(r"blocked by PreToolUse hook:\s*(.*?)(?:\.\s*Command:|$)")
+
+    def _stderr(self, p, run):
+        """keep stderr; Codex reports a tool the guard refused only here"""
+        with open(os.path.join(run["dir"], "stderr.log"), "ab") as f:
             for line in p.stderr:
                 f.write(line)
                 f.flush()
+                if b"PreToolUse hook" in line and run.get("agent") == "gpt":
+                    m = self.DENIED_RE.search(line.decode("utf-8", "replace"))
+                    with self.lock:
+                        if self.cur is run:
+                            run["denied"] += 1
+                            self._act("denied", (m.group(1) if m else line.decode("utf-8", "replace")).strip())
 
     # ----------------------------------------------------------------- reading the stream
     def _act(self, kind, text):
@@ -560,6 +776,8 @@ class Runner:
     def _reader(self, p, run):
         names = {}
         last_cmd = {}
+        gpt = run.get("agent") == "gpt"
+        cx = {"tools": 0, "usage": {}, "last": "", "completed": False, "failed": None, "rate_t": 0, "cmds": {}}
         with open(os.path.join(run["dir"], "events.jsonl"), "ab") as raw:
             for line in p.stdout:
                 raw.write(line)
@@ -570,14 +788,117 @@ class Runner:
                     continue
                 with self.lock:
                     try:
-                        self._event(e, names, last_cmd)
+                        if gpt:
+                            self._event_codex(e, cx)
+                        else:
+                            self._event(e, names, last_cmd)
                     except Exception as ex:
                         self._act("info", "이벤트를 읽지 못함: %s" % ex)
                     if now() - self._saved > 2:
                         self._saved = now()
                         self.save(run)
         p.wait()
+        if gpt:
+            with self.lock:
+                self._codex_rate(run, cx, force=True)
         self._done(p, run)
+
+    # ----------------------------------------------------------------- Codex events (codex exec --json)
+    def _event_codex(self, e, cx):
+        run = self.cur
+        t = e.get("type")
+        if t == "thread.started":
+            run["session_id"] = e.get("thread_id") or run["session_id"]
+        elif t in ("item.started", "item.completed"):
+            it = e.get("item") or {}
+            k = it.get("type")
+            if k == "command_execution":
+                cmd = unwrap_ps(str(it.get("command") or ""))
+                if t == "item.started":
+                    self._tool_started(cx)
+                    if run["step"] == "시작" and "SKILL.md" in cmd:
+                        self._step("스킬 읽기")
+                    label = step_of(cmd)
+                    if label:
+                        self._step(label)
+                    self._act("cmd", cmd)
+                else:
+                    out = str(it.get("aggregated_output") or "")
+                    if step_of(cmd) in ("검사", "수정") and ("finalize" in cmd or "finish" in cmd) and out.strip():
+                        tail = [l for l in out.splitlines() if l.strip()][-14:]
+                        run["checks"] = "\n".join(tail)
+                        self._act("check", "\n".join(tail))
+            elif k == "file_change":
+                if t == "item.started":
+                    self._tool_started(cx)
+                else:
+                    for ch in it.get("changes") or []:
+                        self._act("file", "%s %s" % ({"add": "쓰기", "update": "고치기", "delete": "지우기"}.get(ch.get("kind"), ch.get("kind")),
+                                                     ch.get("path")))
+            elif k == "mcp_tool_call" and t == "item.started":
+                self._tool_started(cx, must_guard=False)
+                self._guard_broken("MCP 도구가 안전장치를 거치지 않고 시작됐습니다")
+            elif k == "web_search" and t == "item.started":
+                run["tools"] += 1
+                self._act("tool", "웹 검색")
+            elif k == "agent_message" and t == "item.completed":
+                txt = str(it.get("text") or "").strip()
+                if txt:
+                    cx["last"] = txt
+                    self._act("text", txt)
+            elif k == "error" and t == "item.completed":
+                msg = str(it.get("message") or "")
+                if msg and "hook-trust" not in msg:
+                    self._act("info", msg)
+        elif t == "turn.completed":
+            u = e.get("usage") or {}
+            for key in ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens"):
+                cx["usage"][key] = cx["usage"].get(key, 0) + int(u.get(key) or 0)
+            cx["completed"] = True
+        elif t == "turn.failed":
+            cx["failed"] = str((e.get("error") or {}).get("message") or "Codex 오류")
+        elif t == "error":
+            cx["failed"] = str(e.get("message") or "Codex 오류")
+        u = cx["usage"]
+        run["result"] = {"subtype": "success" if cx["completed"] and not cx["failed"] else ("error" if cx["failed"] else None),
+                         "is_error": bool(cx["failed"]), "result": cx["failed"] or cx["last"], "num_turns": None, "total_cost_usd": None,
+                         "duration_ms": None,
+                         "usage": {"input_tokens": u.get("input_tokens", 0) - u.get("cached_input_tokens", 0),
+                                   "cache_read_input_tokens": u.get("cached_input_tokens", 0), "cache_creation_input_tokens": 0,
+                                   "output_tokens": u.get("output_tokens", 0)} if u else None}
+        self._codex_rate(run, cx)
+
+    def _codex_rate(self, run, cx, force=False):
+        if not force and now() - cx["rate_t"] < 15:
+            return
+        cx["rate_t"] = now()
+        r = codex_rate(run.get("session_id"))
+        if r:
+            run["rate"] = r
+            if r.get("plan") and _cfg().get("gpt_plan") != r["plan"]:
+                remember("gpt_plan", r["plan"])
+
+    def _tool_started(self, cx, must_guard=True):
+        """a Codex tool started: the guard must have seen (and allowed) it, or the fence is down"""
+        self.cur["tools"] += 1
+        if not must_guard:
+            return
+        cx["tools"] += 1
+        seen = guard_allowed(self.cur["dir"])
+        if seen < cx["tools"]:
+            time.sleep(0.3)
+            seen = guard_allowed(self.cur["dir"])
+        if seen < cx["tools"]:
+            self._guard_broken("안전장치(runguard 훅)가 이 도구를 확인하지 않았습니다 (%d개 실행, 확인 %d개)" % (cx["tools"], seen))
+
+    def _guard_broken(self, why):
+        run = self.cur
+        if run.get("guard_fail"):
+            return
+        run["guard_fail"] = why
+        run["error"] = "안전을 위해 멈췄습니다: " + why
+        self._act("denied", run["error"])
+        threading.Thread(target=self.stop, args=("guard",), daemon=True).start()
 
     def _event(self, e, names, last_cmd):
         run = self.cur
@@ -646,7 +967,9 @@ class Runner:
             text = str(res.get("result") or "")
             limited = (run.get("rate") or {}).get("status") == "rejected" or (
                 res.get("is_error") and re.search(r"limit|한도|usage|quota", text, re.I))
-            if self.stopping:
+            if run.get("guard_fail"):
+                run["status"] = "failed"
+            elif self.stopping:
                 run["status"] = "stopped"
             elif res and not res.get("is_error") and res.get("subtype") == "success":
                 run["status"] = "questions" if qs else "done"
@@ -656,7 +979,8 @@ class Runner:
             else:
                 run["status"] = "failed"
                 err = text or _tail(os.path.join(run["dir"], "stderr.log"))
-                run["error"] = (err or "Claude Code가 코드 %s로 끝났습니다" % p.returncode)[:800]
+                run["error"] = (err or "%s가 코드 %s로 끝났습니다" % (
+                    "Codex CLI" if run.get("agent") == "gpt" else "Claude Code", p.returncode))[:800]
             run["ended"] = now()
             run["rc"] = p.returncode
             self._step({"done": "완료", "questions": "질문 있음"}.get(run["status"], "멈춤"))
@@ -664,6 +988,11 @@ class Runner:
         cleanup_sw(run)                                           # my SolidWorks must not outlive the run
         with self.lock:
             run["jobs"] = run_jobs(run)
+            if run["status"] in ("done", "questions") and not run["jobs"] and not read_questions(run["dir"]):
+                # ended "successfully" without a drawing: a refusal (GPT declines e.g. weapon parts) or it gave up
+                run["status"] = "nodraw"
+                run["error"] = "도면을 만들지 않고 끝났습니다. 아래 결과 보고에 이유가 있습니다."
+                self._step("멈춤")
             self.save(run)
             self.proc, self.cur = None, None
 
@@ -732,6 +1061,8 @@ class Runner:
     def summary(self, run):
         r = {k: run.get(k) for k in ("id", "kind", "part", "part_stem", "model", "effort", "note", "parent", "status", "created",
                                      "started", "ended", "step", "tools", "denied", "error", "answered_by", "continued_by")}
+        r["agent"] = run.get("agent") or "claude"
+        r["model_label"] = model_label(r["agent"], run.get("model"))
         res = run.get("result") or {}
         r["usage"] = res.get("usage")
         r["cost"] = res.get("total_cost_usd")
@@ -744,10 +1075,23 @@ class Runner:
     def detail(self, rid):
         run = self.load(rid)
         d = self.summary(run)
-        d.update(activity=run.get("activity", [])[-120:], steps=run.get("steps", []), checks=run.get("checks"),
+        d.update(activity=run.get("activity", [])[-120:], steps=run.get("steps", []), checks=run.get("checks"), session_id=run.get("session_id"),
                  questions_list=run.get("questions") or [], answers=run.get("answers") or [],
                  result_text=(run.get("result") or {}).get("result"), answer_pending=run.get("status") == "questions")
         return d
+
+
+def guard_allowed(d):
+    """how many shell / file-edit tools runguard allowed in this run (its guard.log)"""
+    n = 0
+    try:
+        with open(os.path.join(d, "guard.log"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"ok": true' in line and re.search(r'"tool": "(Bash|PowerShell|apply_patch)"', line):
+                    n += 1
+    except OSError:
+        pass
+    return n
 
 
 def read_questions(d):
@@ -781,7 +1125,7 @@ def run_jobs(run):
     ws = jobmod.workspace()
     if not ws or not run.get("started"):
         return []
-    t0 = datetime.datetime.fromtimestamp(run["started"] - 5).isoformat(timespec="seconds")
+    t0 = datetime.datetime.fromtimestamp(int(run["started"])).isoformat(timespec="seconds")   # job times are whole seconds
     t1 = datetime.datetime.fromtimestamp((run.get("ended") or now()) + 5).isoformat(timespec="seconds")
     want = os.path.normcase(os.path.abspath(run["part"]))
     rows = P.jobs(roots=[os.path.join(ws, "tmp", "claudedrawing")])

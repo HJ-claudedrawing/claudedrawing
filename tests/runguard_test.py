@@ -66,16 +66,64 @@ CASES = [
     ("mcp__claude-in-chrome__navigate", {}, False),
 ]
 
+# Codex (GPT): "Bash" runs in PowerShell, files change through apply_patch
+G = runguard.Policy(WS, agent="gpt")
+GPT_CASES = [
+    ("Bash", {"command": 'python -c "print(123)"'}, True),
+    ("Bash", {"command": "$env:PYTHONUTF8='1'; python \"%s\\scripts\\survey.py\" \"C:\\CAD\\a b.SLDPRT\" --png" % SK}, True),
+    ("Bash", {"command": "Get-Content -Raw -LiteralPath %s\\SKILL.md | Select-Object -First 80" % SK}, True),
+    ("Bash", {"command": "rg -n \"def fillet_call\" %s\\scripts" % SK}, True),
+    ("Bash", {"command": "rg --pre calc.exe x"}, False),
+    ("Bash", {"command": "@'\nimport json\nprint({'a': 1})\n'@ | python -"}, True),
+    ("Bash", {"command": "@\"\n$(Remove-Item x)\n\"@ | python -"}, False),
+    ("Bash", {"command": "@'\nprint(1)\n'@ | python -\nRemove-Item x"}, False),
+    ("Bash", {"command": "[System.IO.File]::WriteAllText('C:\\Windows\\x.txt', 'hi')"}, False),
+    ("Bash", {"command": "$x = Get-Content a.txt"}, False),
+    ("Bash", {"command": "Get-ChildItem | ForEach-Object { Remove-Item $_ }"}, False),
+    ("Bash", {"command": "Set-Content C:\\Windows\\x.txt hi"}, False),
+    ("Bash", {"command": "python build.py . > %s\\build.log 2>&1" % WS}, True),
+    ("apply_patch", {"command": "*** Begin Patch\n*** Add File: tmp/claudedrawing/j/build.py\n+print(1)\n*** End Patch"}, True),
+    ("apply_patch", {"command": "*** Begin Patch\n*** Update File: %s\\runs\\x\\questions.json\n@@\n-a\n+b\n*** End Patch" % WS}, True),
+    ("apply_patch", {"command": "*** Begin Patch\n*** Update File: %s\n@@\n-a\n+b\n*** End Patch" % os.path.join(SK, "SKILL.md")}, False),
+    ("apply_patch", {"command": "*** Begin Patch\n*** Update File: a.py\n*** Move to: ../../evil.py\n@@\n-a\n+b\n*** End Patch"}, False),
+    ("apply_patch", {"command": "*** Begin Patch\n*** Add File: ok.py\n+1\n*** Add File: C:/Windows/x.py\n+1\n*** End Patch"}, False),
+    ("apply_patch", {"command": "garbage"}, False),
+    ("update_plan", {"plan": []}, True),
+    ("request_user_input", {}, False),
+    ("view_image", {"path": WS + "\\tmp\\claudedrawing\\x\\sheet.png"}, True),
+    ("view_image", {"path": os.path.join(HOME, "Desktop", "x.png")}, False),
+    ("mcp__some__tool", {}, False),
+]
+
 
 def main():
     bad = 0
-    for tool, inp, want in CASES:
-        ok, why = P.decide(tool, inp)
-        if ok != want:
-            bad += 1
-            print("FAIL %-10s want %-5s got %-5s %s  %s" % (tool, want, ok, inp, why))
-    print("%d/%d decisions as expected" % (len(CASES) - bad, len(CASES)))
-    return 1 if bad else 0
+    for pol, cases in ((P, CASES), (G, GPT_CASES)):
+        for tool, inp, want in cases:
+            ok, why = pol.decide(tool, inp)
+            if ok != want:
+                bad += 1
+                print("FAIL %-3s %-10s want %-5s got %-5s %s  %s" % (pol.agent, tool, want, ok, inp, why))
+    n = len(CASES) + len(GPT_CASES)
+    print("%d/%d decisions as expected" % (n - bad, n))
+    # Codex runs tools in parallel: hooks started together must each leave one whole line in guard.log
+    import json
+    import subprocess
+    run_dir = tempfile.mkdtemp(prefix="cd_run_")
+    env = dict(os.environ, CLAUDEDRAWING_WORKSPACE=WS, CLAUDEDRAWING_RUN_DIR=run_dir, CLAUDEDRAWING_AGENT="gpt")
+    k = 24
+    procs = [subprocess.Popen([sys.executable, os.path.join(HERE, "..", "scripts", "runguard.py")], env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.DEVNULL) for _ in range(k)]
+    for i, p in enumerate(procs):
+        p.stdin.write(json.dumps({"tool_name": "Bash", "tool_input": {"command": "Get-Content " + "x" * 250 + str(i)}, "cwd": WS}).encode())
+        p.stdin.close()
+    for p in procs:
+        p.wait(60)
+    lines = open(os.path.join(run_dir, "guard.log"), encoding="utf-8").read().splitlines()
+    whole = sum(1 for l in lines if json.loads(l).get("ok") is True)
+    par_ok = whole == k and len(lines) == k
+    print("%s parallel hooks: %d/%d whole lines" % ("ok  " if par_ok else "FAIL", whole, k))
+    return 1 if bad or not par_ok else 0
 
 
 if __name__ == "__main__":

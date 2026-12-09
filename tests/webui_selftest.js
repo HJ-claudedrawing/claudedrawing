@@ -100,7 +100,7 @@
     // draw tab (fake claude): login shown, work folder, guard on paths, queue -> questions -> answer -> done
     showTab("draw");
     ok("draw tab: claude logged in", await until(() => q("#agents") && q("#agents").textContent.includes("로그인됨")), q("#agents") && q("#agents").textContent);
-    ok("draw tab: GPT on hold", q("#agents").textContent.includes("준비 중"));
+    ok("draw tab: GPT row", !!q('#agents [data-agent="gpt"] .nm'));
     const home = (await api("workspace")).default.replace(/[\\/]claudedrawing$/, "");
     const bad = await api("workspace/check", {path: home});
     ok("work folder: home refused", !bad.ok && bad.suggest, JSON.stringify(bad));
@@ -145,6 +145,40 @@
     ok("parent marked answered", parent.answered_by === child.id && parent.status === "questions");
     const dd = await api("run?id=" + encodeURIComponent(child.id));
     ok("answer carried", dd.answers.length === 1 && dd.answers[0].answer.includes("의도한 형상"), JSON.stringify(dd.answers));
+    // GPT (fake codex): login shown, AI switch, the guard hook really runs, refused tool counted, plan usage, answer resumes the thread
+    await loadDraw(true);
+    ok("gpt: logged in", q('#agents [data-agent="gpt"]') && q('#agents [data-agent="gpt"]').textContent.includes("ChatGPT"), q("#agents").textContent);
+    q('#newBox .seg button[data-agent="gpt"]').click();
+    ok("gpt: model list", [...q("#runModel").options].map(o => o.textContent).join() === "GPT-Test", [...q("#runModel").options].map(o => o.textContent).join());
+    PARTS = [home + "\\parts\\Fake_Part.SLDPRT"]; renderNew();
+    [...q("#newBox").querySelectorAll("button.primary")].find(b => b.textContent.includes("그리기 시작")).click();
+    let g1 = null;
+    await until(async () => { g1 = (await api("runs")).runs.find(r => r.agent === "gpt"); return g1 && g1.status === "questions"; }, 40000);
+    ok("gpt: run ends with a question", g1 && g1.status === "questions" && g1.questions === 1 && g1.model_label === "GPT-Test", JSON.stringify(g1));
+    ok("gpt: guard ran (1 refused, nothing stopped)", g1 && g1.denied === 1 && !g1.error, g1 && (g1.denied + " " + g1.error));
+    ok("gpt: usage + weekly limit", g1 && g1.usage && g1.usage.output_tokens === 700 && g1.usage.cache_read_input_tokens === 8000
+       && g1.rate && g1.rate.windows.seven_day && g1.rate.windows.seven_day.used === 0.25, g1 && JSON.stringify([g1.usage, g1.rate]));
+    const gd = await api("run?id=" + encodeURIComponent(g1.id));
+    ok("gpt: steps and file edits seen", gd.steps.some(s => s.s === "조사") && gd.steps.some(s => s.s === "검사") && gd.activity.some(a => a.k === "file")
+       && gd.checks && gd.checks.includes("MISMATCH 0"), JSON.stringify(gd.steps));
+    await api("runs/answer", {id: g1.id, answers: [{id: "Q1", answer: "비워 둔다"}]});
+    let g2 = null;
+    await until(async () => { g2 = (await api("runs")).runs.find(r => r.agent === "gpt" && r.kind === "answer"); return g2 && g2.status === "done"; }, 40000);
+    const g2d = g2 && await api("run?id=" + encodeURIComponent(g2.id));
+    ok("gpt: answer run done in the same thread", g2 && g2.status === "done" && g2d.result_text.includes("가짜 GPT") && gd.session_id && g2d.session_id === gd.session_id,
+       JSON.stringify([g2, gd.session_id, g2d && g2d.session_id]));
+    // a hook that never runs must stop the run (Codex lets tools through when the hook fails)
+    await api("runs/new", {parts: [home + "\\parts\\Fake_Part.SLDPRT"], agent: "gpt", note: "NOHOOK"});
+    let g3 = null;
+    await until(async () => { g3 = (await api("runs")).runs.find(r => r.agent === "gpt" && r.note === "NOHOOK"); return g3 && !["queued", "running"].includes(g3.status); }, 40000);
+    ok("gpt: unguarded tool stops the run", g3 && g3.status === "failed" && String(g3.error).includes("안전"), JSON.stringify(g3));
+    // a run that ends "successfully" without making a drawing (e.g. the model declines the part) must not show as done
+    await api("runs/new", {parts: [home + "\\parts\\Fake_Part.SLDPRT"], agent: "gpt", note: "NODRAW"});
+    let g4 = null;
+    await until(async () => { g4 = (await api("runs")).runs.find(r => r.note === "NODRAW"); return g4 && !["queued", "running"].includes(g4.status); }, 40000);
+    ok("no drawing is not 'done'", g4 && g4.status === "nodraw", JSON.stringify(g4));
+    await refreshRuns();
+    ok("no drawing shown with its pill", [...q("#histBox").querySelectorAll(".pill")].some(p => p.textContent.includes("도면 없이")));
     // profile dialog
     q("#profileBtn").click();
     q("#pName").value = "시험 사용자"; q("#pDept").value = "시험팀";
