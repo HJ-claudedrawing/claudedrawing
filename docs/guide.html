@@ -100,10 +100,9 @@ td:first-child{font-weight:600}
     <a class="cat" href="#setup">설치</a>
     <a class="st" href="#s-ps"><i>1</i>PowerShell 열기</a>
     <a class="st" href="#s-apps"><i>2</i>프로그램 설치</a>
-    <a class="st" href="#s-gh"><i>3</i>GitHub 로그인</a>
-    <a class="st" href="#s-clone"><i>4</i>스킬 받기</a>
-    <a class="st" href="#s-login"><i>5</i>처음 설정</a>
-    <a class="st" href="#s-check"><i>6</i>확인</a>
+    <a class="st" href="#s-clone"><i>3</i>스킬 받기</a>
+    <a class="st" href="#s-login"><i>4</i>처음 설정</a>
+    <a class="st" href="#s-check"><i>5</i>확인</a>
   </div>
   <div class="grp">
     <a class="cat" href="#config">설정 화면</a>
@@ -128,7 +127,7 @@ td:first-child{font-weight:600}
 <header>
   <h1>claudedrawing 사용 가이드</h1>
   <p class="lead">설치는 PC마다 한 번, 순서대로 하면 됩니다. 각 단계의 <b>할 일</b>을 PowerShell에 넣고, <b>결과</b>처럼 나오면 다음 단계로 넘어가세요.</p>
-  <div class="meta">2026-12-09 기준 · Windows + SolidWorks + Claude Code 또는 Codex(GPT)</div>
+  <div class="meta">2026-12-10 기준 · Windows + SolidWorks + Claude Code 또는 Codex(GPT)</div>
   <p class="note"><b>Opus 5.5 xhigh 이상 권장</b> (최소 Opus 5.5 high). Claude로 쓸 때는 모델을 Opus 5.5, effort를 xhigh 이상으로 둡니다. 같은 파트를 effort만 바꿔 그렸더니 medium과 high는 더 빨랐지만 경사 리브 위치, 포켓 각도 같은 윤곽 치수를 빠뜨렸습니다(2026-12-04 비교).</p>
 </header>
 
@@ -145,51 +144,36 @@ td:first-child{font-weight:600}
   </li>
 
   <li id="s-apps">
-    <h3>프로그램 설치 (Python, git, gh, AI 도구)</h3>
+    <h3>프로그램 설치 (Python, git, AI 도구)</h3>
     <span class="k">할 일</span>
 <pre><code>winget install -e --id Python.Python.3.12
 winget install -e --id Git.Git
-winget install -e --id GitHub.cli
 irm https://claude.ai/install.ps1 | iex       # Claude로 쓸 때
 winget install -e --id OpenAI.Codex           # GPT(Codex)로 쓸 때</code></pre>
     <p class="tip">AI 도구는 <b>Claude Code나 Codex(GPT) 중 쓸 것 하나만</b> 설치해도 됩니다. 둘 다 있어도 됩니다.</p>
     <p class="tip">동의 질문에는 <kbd>Y</kbd>, "디바이스를 변경할 수 있도록 허용" 창에는 <b>예</b>. 끝나면 <b>PowerShell 창을 닫고 새로 연 뒤</b> 확인합니다.</p>
 <pre><code>python --version
 git --version
-gh --version
 claude --version
 codex --version</code></pre>
     <span class="k">결과</span>
 <div class="term"><div class="body">Python 3.12.10
 git version 2.56.1.windows.2
-gh version 2.103.3 (2026-10-26)
 2.1.334 (Claude Code)
 codex-cli 0.172.0                     <span class="a">← 설치한 것은 모두 버전이 나오면 끝 (숫자는 달라도 됨)</span></div></div>
-    <p class="tip"><b><code>winget</code>이 안 되면</b> 설치 파일로 합니다. Python은 <a href="https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe">python-3.12.10-amd64.exe</a>를 실행해 첫 화면 맨 아래 <b>Add python.exe to PATH</b>를 체크하고 <b>Install Now</b>. git은 <a href="https://git-scm.com/install/windows">git-scm.com/install/windows</a>에서 받아 전부 <b>Next</b>. gh는 <a href="https://cli.github.com">cli.github.com</a>에서 받아 설치합니다.</p>
+    <p class="tip"><b><code>winget</code>이 안 되면</b> 설치 파일로 합니다. Python은 <a href="https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe">python-3.12.10-amd64.exe</a>를 실행해 첫 화면 맨 아래 <b>Add python.exe to PATH</b>를 체크하고 <b>Install Now</b>. git은 <a href="https://git-scm.com/install/windows">git-scm.com/install/windows</a>에서 받아 전부 <b>Next</b>.</p>
     <p class="tip"><b><code>python</code>을 치면 Microsoft Store가 열리면</b> PATH 체크가 빠진 것입니다. Python 설치 파일을 다시 실행 → <b>Modify</b> → <b>Next</b> → <b>Add Python to environment variables</b> 체크 → <b>Install</b>. 그다음 창을 새로 엽니다.</p>
-  </li>
-
-  <li id="s-gh">
-    <h3>GitHub 로그인</h3>
-    <span class="k">할 일</span>
-    <p>관리자에게 내 GitHub 아이디를 알려 초대를 받고, 메일에서 <b>Accept invitation</b>. 그다음:</p>
-<pre><code>gh auth login --hostname github.com --git-protocol https --web</code></pre>
-    <p class="tip"><kbd>Enter</kbd> 두 번 → 브라우저가 열리면 화면에 나온 코드를 넣고 <b>Authorize</b>.</p>
-    <span class="k">결과</span>
-<div class="term"><div class="body"><span class="y">✓</span> Authentication complete.
-<span class="y">✓</span> Logged in as <span class="w">내아이디</span></div></div>
   </li>
 
   <li id="s-clone">
     <h3>스킬 받기</h3>
     <span class="k">할 일</span>
-<pre><code>gh repo clone HJ-claudedrawing/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"
+<pre><code>git clone https://github.com/HJ-claudedrawing/claudedrawing "$env:USERPROFILE\.claude\skills\claudedrawing"
 python -m pip install -r "$env:USERPROFILE\.claude\skills\claudedrawing\requirements.txt"</code></pre>
     <span class="k">결과</span>
 <div class="term"><div class="body">Cloning into 'C:\Users\홍길동\.claude\skills\claudedrawing'...
 …
 Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">← 마지막 줄이 이렇거나 'already satisfied'면 끝</span></div></div>
-    <p class="tip"><code>Could not resolve to a Repository</code>가 나오면 초대를 아직 수락하지 않은 것입니다.</p>
   </li>
 
   <li id="s-login">
@@ -201,8 +185,7 @@ Successfully installed numpy-… pymupdf-… pywin32-…     <span class="a">←
 <div class="term"><div class="body">1/5 프로필
   이름 (표제란 '제도'): <span class="c">홍길동</span>               <span class="a">← 입력</span>
   부서 (표제란 '작성부서'): <span class="c">기구설계</span>         <span class="a">← 입력</span>
-2/5 GitHub
-  내아이디 로그인; HJ-claudedrawing/claudedrawing 접근 가능
+2/5 GitHub (선택: 공개 저장소라 로그인 없이 받고 업데이트할 수 있습니다)
 3/5 환경 점검
  <span class="y">✓</span> Python  <span class="y">✓</span> SolidWorks  <span class="y">✓</span> 도면 템플릿  <span class="y">✓</span> PDF 프린터 …
 4/5 AI 도구에 스킬 연결

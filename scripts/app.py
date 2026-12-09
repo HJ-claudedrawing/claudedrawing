@@ -382,9 +382,9 @@ def doctor(network=True):
     if network:
         gh = gh_status(g and g["repo"])
         if not gh["installed"]:
-            add("github", "GitHub", "warn", "gh(GitHub CLI)가 없음. 업데이트는 git으로만 가능", "winget install GitHub.cli")
+            add("github", "GitHub", "ok", "gh(GitHub CLI) 없음. 공개 저장소라 업데이트는 git으로 됩니다", "")
         elif not gh["logged_in"]:
-            add("github", "GitHub", "warn", "로그인 안 됨", "gh auth login")
+            add("github", "GitHub", "ok", "로그인 안 됨. 공개 저장소라 없어도 됩니다 (기여할 때만 gh auth login)", "")
         else:
             acc = gh.get("repo_access")
             add("github", "GitHub", "ok" if acc in (True, None) else "warn",
@@ -672,18 +672,18 @@ def login(a):
     P.save_profile(name=name, dept=dept)
     print("  저장: %s%s\n" % (name or "(이름 없음)", (" · " + dept) if dept else ""))
 
-    print("2/5 GitHub (스킬 받기·업데이트용)")
+    print("2/5 GitHub (선택: 공개 저장소라 로그인 없이 받고 업데이트할 수 있습니다)")
     g = git_info()
     gh = gh_status(g and g["repo"])
     if not gh["installed"]:
-        print("  gh(GitHub CLI)가 없습니다. 업데이트는 git으로 합니다. 설치: winget install GitHub.cli")
+        print("  gh(GitHub CLI)가 없습니다. 필요 없습니다. 업데이트는 git으로 합니다.")
     elif not gh["logged_in"]:
-        print("  GitHub에 로그인되어 있지 않습니다.")
-        if inter and _yes("  지금 'gh auth login'을 실행할까요?", True, inter):
+        print("  GitHub에 로그인되어 있지 않습니다. 쓰는 데는 필요 없습니다(이슈·PR을 보낼 때만).")
+        if inter and _yes("  지금 'gh auth login'을 실행할까요?", False, inter):
             subprocess.call(["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"])
             gh = gh_status(g and g["repo"])
         else:
-            print("  나중에: gh auth login")
+            print("  건너뜀")
     if gh.get("logged_in"):
         acc = gh.get("repo_access")
         print("  %s 로그인%s" % (gh["account"], "" if acc is None else ("; %s 접근 %s" % (g["repo"], "가능" if acc else "불가 → 저장소 주인에게 권한 요청"))))
