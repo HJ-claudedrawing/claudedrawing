@@ -381,37 +381,38 @@ def save_profile(**kw):
 
 
 # ----------------------------------------------------------------------------- recent drawings
-def jobs(limit=200):
+def jobs(limit=200, roots=None):
     out = []
-    for jf in glob.glob(os.path.join(jobmod.WORK_ROOT, "*", "job.json")):
-        try:
-            j = json.load(open(jf, encoding="utf-8"))
-        except Exception:
-            continue
-        w = os.path.dirname(jf)
-        if os.path.normcase(str(j.get("drawing") or "")).startswith(os.path.normcase(jobmod.WORK_ROOT)):
-            continue                                              # smoke-test outputs live in the temp folder
-        rep = None
-        try:
-            rep = json.load(open(os.path.join(w, "report.json"), encoding="utf-8"))
-        except Exception:
-            pass
-        row = {"id": os.path.basename(w), "part": j.get("part_stem") or os.path.basename(j.get("part", "")),
-               "version": j.get("version"), "created": j.get("created"), "drawing": j.get("drawing"),
-               "pdf": j.get("pdf"), "has_drawing": bool(j.get("drawing") and os.path.exists(j["drawing"])),
-               "has_pdf": bool(j.get("pdf") and os.path.exists(j["pdf"])), "checked": rep is not None,
-               "revision": bool(j.get("revision_of")),
-               # when the drawing was printed: the PDF keeps its time when outputs are moved, the records do not
-               "mtime": os.path.getmtime(j["pdf"]) if (j.get("pdf") and os.path.exists(j["pdf"])) else
-               os.path.getmtime(os.path.join(w, "report.json")) if rep else os.path.getmtime(jf)}
-        if rep:
-            cov, cnc = rep.get("coverage") or {}, rep.get("cnc") or {}
-            row.update({"mismatch": (rep.get("mismatch") or 0) + (rep.get("lookup_failures") or 0),
-                        "layout": len(rep.get("layout_issues") or []), "missing": cov.get("missing_total", 0),
-                        "waived": len(cov.get("waived") or []), "cnc": len(cnc.get("issues") or []),
-                        "cnc_off": bool(cnc.get("cnc_off")),
-                        "untouched": rep.get("part_untouched")})
-        out.append(row)
+    for root in (roots or jobmod.work_roots()):
+        for jf in glob.glob(os.path.join(root, "*", "job.json")):
+            try:
+                j = json.load(open(jf, encoding="utf-8"))
+            except Exception:
+                continue
+            w = os.path.dirname(jf)
+            if os.path.normcase(str(j.get("drawing") or "")).startswith(os.path.normcase(root)):
+                continue                                              # smoke-test outputs live in the temp folder
+            rep = None
+            try:
+                rep = json.load(open(os.path.join(w, "report.json"), encoding="utf-8"))
+            except Exception:
+                pass
+            row = {"id": os.path.basename(w), "part": j.get("part_stem") or os.path.basename(j.get("part", "")),
+                   "version": j.get("version"), "created": j.get("created"), "drawing": j.get("drawing"),
+                   "pdf": j.get("pdf"), "has_drawing": bool(j.get("drawing") and os.path.exists(j["drawing"])),
+                   "has_pdf": bool(j.get("pdf") and os.path.exists(j["pdf"])), "checked": rep is not None,
+                   "revision": bool(j.get("revision_of")), "part_path": j.get("part"),
+                   # when the drawing was printed: the PDF keeps its time when outputs are moved, the records do not
+                   "mtime": os.path.getmtime(j["pdf"]) if (j.get("pdf") and os.path.exists(j["pdf"])) else
+                   os.path.getmtime(os.path.join(w, "report.json")) if rep else os.path.getmtime(jf)}
+            if rep:
+                cov, cnc = rep.get("coverage") or {}, rep.get("cnc") or {}
+                row.update({"mismatch": (rep.get("mismatch") or 0) + (rep.get("lookup_failures") or 0),
+                            "layout": len(rep.get("layout_issues") or []), "missing": cov.get("missing_total", 0),
+                            "waived": len(cov.get("waived") or []), "cnc": len(cnc.get("issues") or []),
+                            "cnc_off": bool(cnc.get("cnc_off")),
+                            "untouched": rep.get("part_untouched")})
+            out.append(row)
     out.sort(key=lambda r: r["mtime"], reverse=True)
     return out[:limit]
 
@@ -420,7 +421,7 @@ def job_path(job_id, what):
     """resolve a path from a job record (never from the caller): what = pdf | folder | drawing"""
     if not re.fullmatch(r"[^\\/:*?\"<>|]+", job_id or "") or job_id in (".", ".."):
         raise ValueError("bad job id")
-    jf = os.path.join(jobmod.WORK_ROOT, job_id, "job.json")
+    jf = os.path.join(jobmod.find_work(job_id), "job.json")
     j = json.load(open(jf, encoding="utf-8"))
     p = {"pdf": j.get("pdf"), "drawing": j.get("drawing"), "folder": j.get("out_dir")}[what]
     if not p or not os.path.exists(p):

@@ -51,7 +51,7 @@ def find_reference(pdf):
     words = _wordset(pg)
     doc.close()
     best, bs, key = None, 0.0, (0.0, 0.0)
-    for jf in glob.glob(os.path.join(jobmod.WORK_ROOT, "*", "job.json")):
+    for jf in [f for r in jobmod.work_roots() for f in glob.glob(os.path.join(r, "*", "job.json"))]:
         try:
             cand = json.load(open(jf, encoding="utf-8")).get("pdf")
         except Exception:

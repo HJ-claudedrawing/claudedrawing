@@ -29,7 +29,7 @@ def start(pdf, ref=None):
         raise SystemExit("no marks in the PDF: nothing to revise (annotations and coloured pen strokes are read, not scans)")
     prev = res["drawing"]
     prev_stem = os.path.splitext(os.path.basename(prev))[0]
-    prev_work = os.path.join(jobmod.WORK_ROOT, jobmod.re.sub(r"[^\w.-]+", "_", prev_stem))
+    prev_work = jobmod.find_work(jobmod.re.sub(r"[^\w.-]+", "_", prev_stem))
     prev_job = jobmod.load_job(prev_work) if os.path.exists(os.path.join(prev_work, "job.json")) else None
     job = jobmod.next_job_from_drawing(prev, prev_job["part"] if prev_job else None)
     notes = []

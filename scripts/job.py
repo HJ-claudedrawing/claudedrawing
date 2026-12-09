@@ -20,6 +20,37 @@ PREFS_DIR = os.path.join(os.path.expanduser("~"), ".claude", "claudedrawing")
 PREFS = os.path.join(PREFS_DIR, "preferences.md")
 DEFAULT_PREFS = os.path.join(SKILL, "preferences.default.md")
 WORK_ROOT = os.path.join(tempfile.gettempdir(), "claudedrawing")
+# drawings started from the settings page run with TEMP = <work folder>/tmp (runner.py), so their job folders live there
+WORKSPACE_FILE = os.path.join(PREFS_DIR, "workspace.json")
+WS_MARK = ".claudedrawing-workspace.json"
+
+
+def workspace():
+    """the dedicated work folder chosen on the settings page, or None (not set, or its marker file is gone)"""
+    try:
+        p = json.load(open(WORKSPACE_FILE, encoding="utf-8")).get("path")
+    except Exception:
+        return None
+    return p if p and os.path.isfile(os.path.join(p, WS_MARK)) else None
+
+
+def work_roots():
+    """every folder that holds job folders: this process's temp folder first, then the work folder's"""
+    roots = [WORK_ROOT]
+    ws = workspace()
+    if ws:
+        r = os.path.join(ws, "tmp", "claudedrawing")
+        if os.path.normcase(os.path.abspath(r)) != os.path.normcase(os.path.abspath(WORK_ROOT)):
+            roots.append(r)
+    return roots
+
+
+def find_work(name):
+    """the job folder called name in any work root (the temp one when there is none yet)"""
+    for r in work_roots():
+        if os.path.exists(os.path.join(r, name, "job.json")):
+            return os.path.join(r, name)
+    return os.path.join(WORK_ROOT, name)
 
 
 def geometry_cache(sha):
@@ -173,7 +204,7 @@ def locate(path):
     if not path or os.path.exists(path):
         return path
     name = os.path.basename(path).lower()
-    for jf in glob.glob(os.path.join(WORK_ROOT, "*", "job.json")):
+    for jf in [f for r in work_roots() for f in glob.glob(os.path.join(r, "*", "job.json"))]:
         try:
             j = json.load(open(jf, encoding="utf-8"))
         except Exception:
@@ -199,7 +230,7 @@ def next_job_from_drawing(drawing, part=None):
     if not m:
         raise SystemExit("not a claudedrawing drawing name: %s" % stem)
     if part is None:
-        prev = os.path.join(WORK_ROOT, re.sub(r"[^\w.-]+", "_", stem), "job.json")
+        prev = os.path.join(find_work(re.sub(r"[^\w.-]+", "_", stem)), "job.json")
         if os.path.exists(prev):
             part = load_job(prev)["part"]
     if part is None:

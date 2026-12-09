@@ -97,6 +97,54 @@
     ok("restore asks twice", rb.textContent.includes("한 번 더"));
     rb.click();
     ok("restored", await until(() => q("#toast").textContent.includes("되돌렸습니다")));
+    // draw tab (fake claude): login shown, work folder, guard on paths, queue -> questions -> answer -> done
+    showTab("draw");
+    ok("draw tab: claude logged in", await until(() => q("#agents") && q("#agents").textContent.includes("로그인됨")), q("#agents") && q("#agents").textContent);
+    ok("draw tab: GPT on hold", q("#agents").textContent.includes("준비 중"));
+    const home = (await api("workspace")).default.replace(/[\\/]claudedrawing$/, "");
+    const bad = await api("workspace/check", {path: home});
+    ok("work folder: home refused", !bad.ok && bad.suggest, JSON.stringify(bad));
+    const wsr = await api("workspace/set", {path: bad.suggest});
+    ok("work folder set", wsr.ok && wsr.info.path, JSON.stringify(wsr));
+    await loadDraw();
+    ok("work folder shown", q("#wsBox code") && q("#wsBox code").textContent === wsr.info.path);
+    let err = null; try { await api("runs/new", {parts: [home + "\\parts\\nope.txt"]}); } catch (e) { err = e.message; }
+    ok("non-part refused", err && err.includes("SLDPRT"), err);
+    PARTS = [home + "\\parts\\Fake_Part.SLDPRT"]; renderNew();
+    const go = [...q("#newBox").querySelectorAll("button.primary")].find(b => b.textContent.includes("그리기 시작"));
+    ok("start button enabled", go && !go.disabled);
+    go.click();
+    ok("run appears as running", await until(async () => (await api("runs")).runs.some(r => r.status === "running"), 20000));
+    ok("progress card", await until(() => !q("#curCard").hidden && q("#curBox .steps")));
+    const r1 = await (async () => { let r; await until(async () => { r = (await api("runs")).runs[0]; return r.status === "questions"; }, 40000); return r; })();
+    ok("run ends with a question", r1 && r1.status === "questions" && r1.questions === 1, JSON.stringify(r1));
+    ok("usage recorded", r1 && r1.usage && r1.usage.output_tokens === 500 && r1.rate && r1.rate.windows.five_hour.used === 0.12);
+    await refreshRuns();
+    const ans = [...q("#histBox").querySelectorAll("button")].find(b => b.textContent.includes("답하기"));
+    ok("answer button", !!ans);
+    ans.click();
+    ok("question form", await until(() => q("#histBox .q input[type=radio]")));
+    q("#histBox .q input[type=radio]").click();
+    const det = q("#histBox details[data-keep]"); if (det) det.open = true;
+    await refreshRuns(); await refreshRuns();
+    ok("poll leaves the table alone", q("#histBox .q input[type=radio]").checked && (!det || q("#histBox details[data-keep]") === det));
+    histSig = null; renderRuns();                                   // forced redraw: state must come back
+    ok("redraw keeps the picked answer", q("#histBox .q input[type=radio]").checked);
+    ok("redraw keeps details open", !det || q("#histBox details[data-keep]").open);
+    const box = el("div", {}); document.body.append(box);
+    const tall = () => el("pre", {"data-keep": "t", style: "height:50px;overflow:auto"}, Array.from({length: 60}, (_, i) => "line " + i).join("\n"));
+    put(box, tall()); box.firstChild.scrollTop = 300;
+    keepState(box, () => put(box, tall()));
+    ok("redraw keeps the scroll position", Math.abs(box.firstChild.scrollTop - 300) < 2, box.firstChild.scrollTop);
+    box.remove();
+    [...q("#histBox").querySelectorAll("button")].find(b => b.textContent.includes("답 보내고")).click();
+    ok("answer run queued", await until(async () => (await api("runs")).runs.some(r => r.kind === "answer"), 20000));
+    ok("answer run done", await until(async () => { const r = (await api("runs")).runs.find(x => x.kind === "answer"); return r && r.status === "done"; }, 40000));
+    const all = (await api("runs")).runs;
+    const parent = all.find(r => r.id === r1.id), child = all.find(r => r.kind === "answer");
+    ok("parent marked answered", parent.answered_by === child.id && parent.status === "questions");
+    const dd = await api("run?id=" + encodeURIComponent(child.id));
+    ok("answer carried", dd.answers.length === 1 && dd.answers[0].answer.includes("의도한 형상"), JSON.stringify(dd.answers));
     // profile dialog
     q("#profileBtn").click();
     q("#pName").value = "시험 사용자"; q("#pDept").value = "시험팀";

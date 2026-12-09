@@ -207,7 +207,67 @@ dialog label{display:block;font-weight:600;margin:12px 0 6px}
 dialog .row-b{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 dialog p{margin:4px 0 0;color:var(--faint);font-size:12.5px}
 .closed{max-width:420px;margin:18vh auto;text-align:center;color:var(--muted)}
+/* draw tab */
+.agents{display:flex;flex-direction:column}
+.agent{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 18px;border-top:1px solid var(--line2)}
+.agent:first-child{border-top:0}
+.agent .nm{font-weight:600}
+.agent .st{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.agent.off{opacity:.6}
+.big-dot{width:10px;height:10px;border-radius:50%;background:var(--faint);justify-self:center}
+.big-dot.ok{background:var(--ok)}.big-dot.warn{background:var(--warn)}.big-dot.bad{background:var(--bad)}
+.ws-path{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ws-path code{padding:4px 10px;border-radius:6px;background:var(--line2);overflow-wrap:anywhere;font-size:13px}
+.hint2{color:var(--muted);font-size:12.5px;margin:8px 0 0;max-width:72ch}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.inline input[type=text]{flex:1;min-width:240px}
+.ok-txt{color:var(--ok);font-size:12.5px}.bad-txt{color:var(--bad);font-size:12.5px}
+.parts{display:flex;flex-direction:column;gap:6px;margin:10px 0 0}
+.partrow{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.partrow b{font-weight:600;white-space:nowrap}
+.partrow small{color:var(--faint);font-family:var(--mono);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.formgrid{display:grid;grid-template-columns:140px minmax(0,1fr);gap:14px 16px;align-items:start;margin-top:16px}
+.formgrid>label{font-weight:600;padding-top:6px}
+.formgrid textarea{height:64px;padding:8px 10px;resize:vertical}
+.notice{margin-top:16px;padding:10px 14px;border-radius:8px;background:var(--warn-soft);color:var(--ink);font-size:13px;line-height:1.6}
+.notice b{color:var(--warn)}
+.gate{color:var(--faint);font-size:12.5px}
+.runhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.runhead h2{font-size:16px}
+.runhead .meta{color:var(--muted);font-size:12.5px}
+.clock{font-family:var(--mono);font-size:13px;color:var(--ink);padding:2px 8px;border-radius:6px;background:var(--line2)}
+.steps{display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 0}
+.steps span{font-size:12px;padding:2px 10px;border-radius:999px;background:var(--line2);color:var(--faint)}
+.steps span.done{background:var(--ok-soft);color:var(--ok)}
+.steps span.now{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.meter{display:flex;align-items:center;gap:10px;margin:12px 0 0;font-size:12.5px;color:var(--muted)}
+.meter .bar{flex:0 0 160px;height:6px;border-radius:999px;background:var(--line2);overflow:hidden}
+.meter .bar i{display:block;height:100%;background:var(--accent)}
+.meter .bar i.hot{background:var(--warn)}
+.log{margin:12px 0 0;max-height:340px;overflow:auto;padding:8px 0;border:1px solid var(--line2);border-radius:8px;background:var(--bg);font:12px/1.5 var(--mono)}
+.log div{display:grid;grid-template-columns:52px 46px minmax(0,1fr);gap:8px;padding:2px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.log .tm{color:var(--faint)}
+.log .k{color:var(--faint)}
+.log .k-text{color:var(--accent)}.log .k-denied{color:var(--bad)}.log .k-check{color:var(--ok)}
+.log .k-denied+span{color:var(--bad)}
+pre.checks{margin:12px 0 0;padding:10px 12px;border-radius:8px;background:var(--line2);font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+pre.result{margin:0;padding:12px 14px;border-radius:8px;background:var(--line2);font:13px/1.6 inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
+.queue{display:flex;flex-direction:column;gap:6px;margin:14px 0 0}
+.qrow{display:flex;align-items:center;gap:10px;padding:6px 10px;border:1px dashed var(--line);border-radius:8px}
+.qrow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+tr.open td{background:var(--line2)}
+td.detail{padding:0 14px 16px;background:var(--line2)}
+.det{display:flex;flex-direction:column;gap:12px;padding-top:4px}
+.qs{display:flex;flex-direction:column;gap:10px}
+.q{padding:12px 14px;border:1px solid var(--accent-line);border-radius:10px;background:var(--panel)}
+.q .qt{font-weight:600}
+.q .qx{color:var(--muted);margin:4px 0 8px;white-space:pre-wrap}
+.q .qw{color:var(--faint);font-size:12px;font-family:var(--mono)}
+.q label.opt{display:flex;align-items:flex-start;gap:8px;padding:4px 0;cursor:pointer}
+.q label.opt input{margin-top:4px}
+.q input[type=text]{margin-top:4px}
 @media (max-width:860px){
+  .formgrid{grid-template-columns:1fr}.formgrid>label{padding-top:0}
   .layout{grid-template-columns:1fr}
   .side{position:sticky;top:56px;z-index:10;flex-direction:row;height:auto;overflow-x:auto;padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line)}
   .side button{white-space:nowrap}
@@ -242,7 +302,8 @@ dialog p{margin:4px 0 0;color:var(--faint);font-size:12.5px}
 </header>
 <div class="layout">
   <nav class="side" id="nav">
-    <button data-tab="settings" class="on">설정</button>
+    <button data-tab="draw" class="on">도면 그리기 <span class="badge" id="drawBadge"></span></button>
+    <button data-tab="settings">설정</button>
     <button data-tab="rules">문장 규칙</button>
     <button data-tab="jobs">최근 도면</button>
     <button data-tab="doctor">환경 점검 <span class="badge" id="docBadge"></span></button>
@@ -250,7 +311,17 @@ dialog p{margin:4px 0 0;color:var(--faint);font-size:12.5px}
     <div class="foot" id="fileFoot"></div>
   </nav>
   <main>
-    <section class="tab on" id="tab-settings">
+    <section class="tab on" id="tab-draw">
+      <h1>도면 그리기</h1>
+      <p class="lead">파트를 고르면 Claude가 claudedrawing 스킬로 도면을 끝까지 그립니다. 한 번에 한 장씩 그리고, 나머지는 대기열에서 기다립니다. 그리는 중에는 묻지 않고, 물어볼 것은 끝난 뒤 여기서 묻습니다.</p>
+      <div class="card"><div class="card-h"><h2>1. AI 로그인</h2><p>그림을 그릴 AI 계정</p></div><div class="agents" id="agents"><div class="empty"><span class="spin"></span></div></div></div>
+      <div class="card"><div class="card-h"><h2>2. 작업 폴더</h2><p>AI가 파일을 쓸 수 있는 유일한 곳</p></div><div class="card-b" id="wsBox"><span class="spin"></span></div></div>
+      <div class="card"><div class="card-h"><h2>3. 새 도면</h2><p>파트 파일을 고르고 시작</p></div><div class="card-b" id="newBox"></div></div>
+      <div class="card" id="curCard" hidden><div class="card-h"><h2>지금 그리는 도면</h2><p id="curSub"></p></div><div class="card-b" id="curBox"></div></div>
+      <div class="card"><div class="card-h"><h2>실행 기록</h2><p>이 작업 폴더에서 그린 것</p></div><div id="histBox"><div class="empty">아직 없습니다</div></div></div>
+    </section>
+
+    <section class="tab" id="tab-settings">
       <h1>설정</h1>
       <p class="lead">바꾼 값은 <code>preferences.md</code>에 저장되고 다음 도면부터 적용됩니다. 저장할 때마다 이전 파일을 백업하므로 <b>공유·백업</b>에서 되돌릴 수 있습니다.</p>
       <div class="model-req" role="note"><b>AI 모델</b><span>최소: <b>Opus 5.5 high</b></span><span>권장: <b>Opus 5.5 xhigh 이상</b></span><span>Claude Code에서 <code>/model</code>, <code>/effort</code>로 고릅니다.</span></div>
@@ -685,6 +756,251 @@ function renderBackups(){
     }))));
 }
 
+
+/* ------------------------------------------------------------------ draw tab */
+const ST = {queued:["대기 중",""], running:["그리는 중","warn"], done:["완료","ok"], questions:["질문 있음","warn"], stopped:["중지됨","bad"],
+  limit:["한도 도달","bad"], failed:["실패","bad"], interrupted:["중단됨","bad"], cancelled:["취소됨",""]};
+const STEP_ORDER = ["시작","스킬 읽기","조사","빌드","검사","정리"];
+let AG = null, WS = null, RUNS = null, OPEN = null, DETAIL = {}, PARTS = [], EFFORT = null, drawLoaded = false, loginPoll = null;
+const fmtDur = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + "시간 " : "") + (h || m ? m + "분 " : "") + String(x).padStart(h || m ? 2 : 1, "0") + "초"; };
+const fmtK = n => n == null ? "—" : n >= 1e6 ? (n/1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n/1e3) + "k" : String(n);
+const hhmm = t => new Date(t*1000).toLocaleTimeString("ko-KR", {hour:"2-digit", minute:"2-digit"});
+const put = (node, ...kids) => node.replaceChildren(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
+const base = p => String(p || "").split(/[\\/]/).pop();
+function statusPill(r){
+  let [t, c] = ST[r.status] || [r.status, ""];
+  if (r.answered_by){ t = "답함 → 새 실행"; c = "ok"; }
+  if (r.continued_by){ t += " → 이어서 함"; c = ""; }
+  return el("span", {class:"pill " + c}, t);
+}
+async function loadDraw(force){
+  try {
+    const [a, w, r] = await Promise.all([api("agent" + (force ? "?force=1" : "")), api("workspace"), api("runs")]);
+    AG = a; WS = w; RUNS = r; drawLoaded = true;
+    renderAgents(); renderWs(); renderNew(); renderRuns();
+  } catch(e){ toast("읽지 못했습니다: " + e.message, "bad"); }
+}
+async function refreshRuns(){
+  try { RUNS = await api("runs"); renderRuns(); if (OPEN) await loadDetail(OPEN, true); } catch(e){}
+}
+function renderAgents(){
+  const c = AG.claude || {};
+  let st, dot, btn = null;
+  if (!c.installed){ dot = "bad"; st = "Claude Code가 설치되어 있지 않습니다. PowerShell에서: irm https://claude.ai/install.ps1 | iex"; }
+  else if (c.logged_in){ dot = "ok"; st = "로그인됨" + (c.plan ? " · " + c.plan.charAt(0).toUpperCase() + c.plan.slice(1) + " 플랜" : "") + (c.method === "claude.ai" ? " (claude.ai 계정)" : c.method ? " (" + c.method + ")" : "") + (c.email ? " · " + c.email : "");
+    btn = el("button", {class:"btn sm", type:"button", onclick: () => loadDraw(true)}, "다시 확인"); }
+  else { dot = "warn"; st = loginPoll ? "브라우저에서 로그인을 마치면 여기가 바뀝니다…" : "로그인되어 있지 않습니다";
+    btn = el("button", {class:"btn primary sm", type:"button", onclick: startLogin}, "로그인"); }
+  put($("#agents"), 
+    el("div", {class:"agent"}, el("span", {class:"big-dot " + dot}), el("div", {}, el("div", {class:"nm"}, "Claude"), el("div", {class:"st"}, st)), btn),
+    el("div", {class:"agent off"}, el("span", {class:"big-dot"}), el("div", {}, el("div", {class:"nm"}, "GPT (Codex)"),
+      el("div", {class:"st"}, "준비 중입니다. 지금은 Claude로만 그립니다.")), el("button", {class:"btn sm", type:"button", disabled:true}, "로그인")));
+}
+async function startLogin(){
+  try { await api("agent/login", {}); } catch(e){ toast("로그인 창을 열지 못했습니다: " + e.message, "bad"); return; }
+  toast("새 창에서 Claude 로그인이 시작됩니다. 브라우저에서 승인하세요.");
+  clearInterval(loginPoll); let n = 0;
+  loginPoll = setInterval(async () => { n++;
+    try { const a = await api("agent?force=1"); AG = a; if (a.claude.logged_in || n > 60){ clearInterval(loginPoll); loginPoll = null; renderNew(); } renderAgents(); } catch(e){} }, 3000);
+  renderAgents();
+}
+let wsEditing = false, wsCheckT = null;
+function renderWs(){
+  const box = $("#wsBox");
+  if (WS.path && !wsEditing){
+    put(box, el("div", {class:"ws-path"}, el("code", {}, WS.path),
+        el("button", {class:"btn sm", type:"button", onclick: () => api("open", {what:"workspace"}).catch(e => toast(e.message, "bad"))}, "폴더 열기"),
+        el("button", {class:"btn sm", type:"button", onclick: () => { wsEditing = true; renderWs(); }}, "바꾸기")),
+      el("p", {class:"hint2"}, "AI는 이 폴더 안에서만 파일을 만들고 고칩니다. 명령은 python 스크립트와 읽기 명령만 실행합니다. 빌드 스크립트, 렌더 그림, 실행 기록이 여기에 쌓이고, 완성된 도면(SLDDRW·PDF)은 설정의 '저장 폴더'에 저장됩니다."));
+    return;
+  }
+  const inp = el("input", {type:"text", value: WS.configured && WS.missing ? WS.configured : (WS.path || WS.default), "aria-label":"작업 폴더 경로"});
+  const msg = el("div", {class:"hint2"});
+  const setBtn = el("button", {class:"btn primary", type:"button"}, "이 폴더로 정하기");
+  const check = async () => {
+    try { const c = await api("workspace/check", {path: inp.value});
+      setBtn.disabled = !c.ok;
+      const t = {new:"새 폴더를 만듭니다.", empty:"빈 폴더를 작업 폴더로 씁니다.", ours:"전에 쓰던 claudedrawing 작업 폴더입니다."}[c.state];
+      put(msg, c.ok ? el("span", {class:"ok-txt"}, "✓ " + t) : el("span", {class:"bad-txt"}, c.error),
+        c.suggest ? el("button", {class:"btn sm", type:"button", style:"margin-left:8px", onclick: () => { inp.value = c.suggest; check(); }}, "안에 새 폴더: " + base(c.suggest)) : null);
+    } catch(e){ msg.textContent = e.message; }
+  };
+  inp.addEventListener("input", () => { clearTimeout(wsCheckT); wsCheckT = setTimeout(check, 250); });
+  setBtn.onclick = async () => { try { const r = await api("workspace/set", {path: inp.value}); WS = r.info; wsEditing = false; renderWs(); renderNew(); refreshRuns(); toast("작업 폴더를 정했습니다."); } catch(e){ toast(e.message, "bad"); } };
+  const browse = el("button", {class:"btn", type:"button", onclick: async () => {
+    try { const r = await api("pick", {kind:"folder"}); if (r.paths && r.paths[0]){ inp.value = r.paths[0]; check(); } } catch(e){ toast(e.message, "bad"); } }}, "찾아보기");
+  put(box, 
+    el("p", {class:"hint2", style:"margin:0 0 10px"}, "도면 작업 전용 폴더를 하나 만듭니다. AI는 이 폴더 안의 파일만 만들고 고칠 수 있고, 다른 곳은 건드리지 못합니다. 다른 파일이 든 폴더는 고를 수 없습니다(그 안에 새 폴더를 만듭니다)."),
+    el("div", {class:"inline"}, inp, browse, setBtn), msg,
+    WS.path ? el("button", {class:"btn sm", type:"button", style:"margin-top:10px", onclick: () => { wsEditing = false; renderWs(); }}, "취소") : null);
+  check();
+}
+function renderNew(){
+  const box = $("#newBox");
+  if (!AG || !WS) return;
+  const ready = AG.claude && AG.claude.logged_in && WS.path;
+  const models = (RUNS && RUNS.models) || [{id:"claude-opus-5-5", label:"Opus 5.5"}];
+  const efforts = (RUNS && RUNS.efforts) || ["high","xhigh","max"];
+  EFFORT = EFFORT || (RUNS && RUNS.default.effort) || "xhigh";
+  const busy = RUNS && RUNS.runs.some(r => r.status === "running" || r.status === "queued");
+  const list = el("div", {class:"parts"}, PARTS.map((p, i) => el("div", {class:"partrow"}, el("b", {}, base(p).replace(/\.sldprt$/i, "")), el("small", {title:p}, p),
+    el("button", {class:"iconbtn", type:"button", "aria-label":"빼기", onclick: () => { PARTS.splice(i, 1); renderNew(); }}, "✕"))));
+  const pin = el("input", {type:"text", placeholder:"파트 경로를 붙여넣거나 찾아보기 (.SLDPRT)", "aria-label":"파트 경로"});
+  const add = () => { const v = pin.value.trim().replace(/^"|"$/g, ""); if (!v) return; if (!/\.sldprt$/i.test(v)){ toast(".SLDPRT 파일만 그릴 수 있습니다", "bad"); return; }
+    if (!PARTS.includes(v)) PARTS.push(v); renderNew(); };
+  pin.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); add(); } });
+  const browse = el("button", {class:"btn", type:"button", onclick: async () => {
+    try { const r = await api("pick", {kind:"part"}); for (const p of r.paths || []) if (!PARTS.includes(p)) PARTS.push(p); renderNew(); } catch(e){ toast(e.message, "bad"); } }}, "찾아보기");
+  const model = el("select", {id:"runModel", "aria-label":"모델"}, models.map(m => el("option", {value:m.id}, m.label)));
+  const seg = el("div", {class:"seg"}, efforts.map(x => el("button", {type:"button", class: x === EFFORT ? "on" : "", onclick: () => { EFFORT = x; renderNew(); }}, x)));
+  const note = el("textarea", {id:"runNote", placeholder:"예: A2 시트로 / 탭 깊이 M6 ↧ 12 / 단면 A-A는 x 0에서", maxlength:"2000"});
+  if (window._note) note.value = window._note; note.addEventListener("input", () => window._note = note.value);
+  const plan = AG.claude && AG.claude.plan ? AG.claude.plan.charAt(0).toUpperCase() + AG.claude.plan.slice(1) : "Claude";
+  const go = el("button", {class:"btn primary", type:"button", disabled: !ready || !PARTS.length, onclick: async () => {
+    go.disabled = true;
+    try { const r = await api("runs/new", {parts: PARTS, model: model.value, effort: EFFORT, note: note.value});
+      toast(r.ids.length > 1 ? r.ids.length + "개를 대기열에 넣었습니다." : (busy ? "대기열에 넣었습니다." : "시작합니다."));
+      PARTS = []; window._note = ""; await refreshRuns(); renderNew();
+    } catch(e){ toast(e.message, "bad"); go.disabled = false; } }},
+    (busy ? "대기열에 넣기" : "그리기 시작") + (PARTS.length > 1 ? " (" + PARTS.length + "개)" : ""));
+  put(box, 
+    el("div", {class:"inline"}, pin, el("button", {class:"btn", type:"button", onclick: add}, "추가"), browse), list,
+    el("div", {class:"formgrid"},
+      el("label", {for:"runModel"}, "모델"), el("div", {}, model),
+      el("label", {}, "effort"), el("div", {}, seg, el("div", {class:"hint"}, "최소 high, 권장 xhigh 이상. 높을수록 꼼꼼하고 오래 걸립니다.")),
+      el("label", {for:"runNote"}, "추가 지시"), el("div", {}, note, el("div", {class:"hint"}, "선택. 그리기 전에 AI에게 함께 전달합니다."))),
+    el("div", {class:"notice"}, el("b", {}, "시작 전에 "), "한 장에 보통 10~30분 걸립니다. 로그인한 ", el("b", {}, plan + " 플랜"),
+      "의 사용량을 씁니다. 한도에 걸리면 멈추고, 한도가 풀린 뒤 '이어서 하기'로 계속할 수 있습니다. 그리는 동안 SolidWorks가 하나 더 (최소화된 채) 뜹니다. 지금 열려 있는 SolidWorks와 파트 파일은 건드리지 않습니다."),
+    el("div", {class:"toolbar", style:"margin:14px 0 0"}, go, el("span", {class:"gate"},
+      !AG.claude.logged_in ? "1. Claude 로그인이 필요합니다" : !WS.path ? "2. 작업 폴더를 먼저 정하세요" : !PARTS.length ? "파트를 하나 이상 고르세요" : "")));
+}
+function usageMeter(rate){
+  const w = rate && rate.windows && (rate.windows.five_hour || Object.values(rate.windows)[0]);
+  if (!w || w.used == null) return null;
+  const pct = Math.round(w.used * 100);
+  return el("div", {class:"meter"}, "5시간 사용 한도", el("div", {class:"bar"}, el("i", {class: pct >= 80 ? "hot" : "", style:"width:" + Math.min(100, pct) + "%"})),
+    pct + "% 사용" + (w.resets ? " · " + hhmm(w.resets) + "에 초기화" : ""));
+}
+function renderLog(act, key){
+  return el("div", {class:"log", "data-keep": key}, (act || []).slice(-80).map(a => el("div", {},
+    el("span", {class:"tm"}, hhmm(a.t)), el("span", {class:"k k-" + a.k}, {cmd:"명령", text:"AI", file:"파일", read:"읽기", tool:"도구", denied:"막힘", check:"검사", info:"알림"}[a.k] || a.k),
+    el("span", {}, a.s))));
+}
+// the page polls every 3 s: re-rendering must not throw the reader back to the top of a scroll box or close what they opened.
+// Elements with data-keep keep their scroll position (a log that was at its newest line follows new lines) and <details> state.
+function keepState(box, render){
+  const saved = {};
+  box.querySelectorAll("[data-keep]").forEach(e => { saved[e.dataset.keep] = {top: e.scrollTop, end: e.scrollHeight - e.clientHeight - e.scrollTop < 4, open: e.open}; });
+  render();
+  box.querySelectorAll("[data-keep]").forEach(e => {
+    const s = saved[e.dataset.keep];
+    if (e.tagName === "DETAILS"){ if (s) e.open = s.open; return; }
+    const log = e.classList.contains("log");
+    e.scrollTop = !s ? (log ? e.scrollHeight : 0) : (log && s.end ? e.scrollHeight : s.top);
+  });
+}
+function stepsBar(cur, steps){
+  const seen = new Set((steps || []).map(s => s.s));
+  const idx = STEP_ORDER.indexOf(cur);
+  return el("div", {class:"steps"}, STEP_ORDER.map((s, i) => el("span", {class: s === cur ? "now" : (seen.has(s) || (idx > i && idx >= 0)) ? "done" : ""}, s)));
+}
+let curDetail = null;
+async function renderRuns(){
+  if (!RUNS) return;
+  const runs = RUNS.runs;
+  const cur = runs.find(r => r.status === "running");
+  const queued = runs.filter(r => r.status === "queued").sort((a, b) => a.created - b.created);
+  const waiting = runs.filter(r => r.status === "questions" && !r.answered_by).length;
+  const b = $("#drawBadge"); b.textContent = cur ? "●" : waiting || ""; b.className = "badge " + (cur || waiting ? "warn" : "");
+  document.title = cur ? "그리는 중 · " + cur.part_stem : "claudedrawing 설정";
+  $("#curCard").hidden = !cur && !queued.length;
+  if (cur || queued.length){
+    if (cur){ try { curDetail = await api("run?id=" + encodeURIComponent(cur.id)); } catch(e){ curDetail = null; } }
+    const d = curDetail && cur && curDetail.id === cur.id ? curDetail : null;
+    const stop = el("button", {class:"btn sm danger", type:"button"}, "중지");
+    stop.onclick = async () => { if (stop.dataset.arm !== "1"){ stop.dataset.arm = "1"; stop.textContent = "한 번 더 누르면 중지"; setTimeout(() => { stop.dataset.arm = ""; stop.textContent = "중지"; }, 4000); return; }
+      stop.disabled = true; stop.textContent = "멈추는 중… (SolidWorks 정리)"; try { await api("runs/stop", {id: cur.id}); toast("멈췄습니다. '이어서 하기'로 계속할 수 있습니다."); } catch(e){ toast(e.message, "bad"); } refreshRuns(); };
+    $("#curSub").textContent = cur ? cur.model.replace("claude-", "").replace(/-/g, " ") + " · " + cur.effort : "";
+    keepState($("#curBox"), () => put($("#curBox"),
+      cur ? el("div", {class:"runhead"}, el("h2", {}, cur.part_stem), cur.kind !== "draw" ? el("span", {class:"pill"}, cur.kind === "answer" ? "답 반영" : "이어서") : null,
+        el("span", {class:"clock", "data-since": cur.started}, fmtDur(Date.now()/1000 - cur.started)),
+        el("span", {class:"meta"}, "도구 " + cur.tools + "회" + (cur.denied ? " · 막힘 " + cur.denied : "")), el("span", {class:"grow", style:"flex:1"}), stop) : null,
+      cur ? stepsBar(cur.step, d && d.steps) : null,
+      cur ? usageMeter(cur.rate) : null,
+      d && d.checks ? el("pre", {class:"checks", "data-keep": "chk-" + cur.id}, d.checks) : null,
+      d ? renderLog(d.activity, "curlog-" + cur.id) : null,
+      queued.length ? el("div", {class:"queue"}, el("div", {class:"gate"}, "대기열 " + queued.length + "개 (위에서부터 차례로)"),
+        queued.map(q => el("div", {class:"qrow"}, el("b", {}, q.part_stem), el("span", {class:"meta"}, q.effort + (q.kind !== "draw" ? " · " + (q.kind === "answer" ? "답 반영" : "이어서") : "")),
+          el("button", {class:"btn sm", type:"button", onclick: async () => { try { await api("runs/stop", {id:q.id}); refreshRuns(); } catch(e){ toast(e.message, "bad"); } }}, "빼기")))) : null));
+  }
+  const hist = runs.filter(r => r.status !== "running" && r.status !== "queued");
+  const sig = JSON.stringify([hist, OPEN, OPEN && DETAIL[OPEN], RUNS.workspace]);
+  if (sig === histSig) return;                              // nothing new: leave the table (and the reader's place) alone
+  histSig = sig;
+  if (!hist.length){ put($("#histBox"), el("div", {class:"empty"}, RUNS.workspace ? "아직 그린 도면이 없습니다" : "작업 폴더를 정하면 여기에 기록이 쌓입니다")); return; }
+  const rows = [];
+  for (const r of hist){
+    const j = (r.jobs || [])[0];
+    const dur = r.started && r.ended ? fmtDur(r.ended - r.started) : "—";
+    const u = r.usage || {};
+    const acts = [];
+    if (r.status === "questions" && !r.answered_by) acts.push(el("button", {class:"btn primary sm", type:"button", onclick: () => toggleDetail(r.id)}, "질문 " + r.questions + "개 답하기"));
+    if (["stopped","limit","failed","interrupted"].includes(r.status) && !r.continued_by)
+      acts.push(el("button", {class:"btn sm", type:"button", onclick: async () => { try { await api("runs/continue", {id:r.id}); toast("이어서 하기를 대기열에 넣었습니다."); refreshRuns(); } catch(e){ toast(e.message, "bad"); } }}, "이어서 하기"));
+    if (j && j.has_pdf) acts.push(el("button", {class:"btn sm", type:"button", onclick: () => api("open", {id:j.id, what:"pdf"}).catch(e => toast(e.message, "bad"))}, "PDF"));
+    if (j && (j.has_pdf || j.has_drawing)) acts.push(el("button", {class:"btn sm", type:"button", onclick: () => api("open", {id:j.id, what:"folder"}).catch(e => toast(e.message, "bad"))}, "폴더"));
+    acts.push(el("button", {class:"btn sm", type:"button", onclick: () => toggleDetail(r.id)}, OPEN === r.id ? "닫기" : "자세히"));
+    rows.push(el("tr", {class: OPEN === r.id ? "open" : ""},
+      el("td", {class:"part"}, el("b", {}, r.part_stem), el("small", {}, new Date(r.created*1000).toLocaleString("ko-KR", {dateStyle:"medium", timeStyle:"short"}) + " · " + r.effort + (r.kind !== "draw" ? " · " + (r.kind === "answer" ? "답 반영" : "이어서") : ""))),
+      el("td", {}, el("div", {class:"pills"}, statusPill(r), j ? el("span", {class:"vbadge"}, "v" + j.version) : null, j ? pills(j) : null)),
+      el("td", {class:"hide-s"}, dur, el("small", {style:"display:block;color:var(--faint);font-size:12px"}, u.output_tokens != null ? "출력 " + fmtK(u.output_tokens) + " · 입력 " + fmtK((u.input_tokens||0) + (u.cache_read_input_tokens||0) + (u.cache_creation_input_tokens||0)) : "")),
+      el("td", {}, el("div", {class:"acts", style:"flex-wrap:wrap"}, acts))));
+    if (OPEN === r.id) rows.push(el("tr", {}, el("td", {class:"detail", colspan:"4"}, DETAIL[r.id] ? detailView(DETAIL[r.id]) : el("span", {class:"spin"}))));
+  }
+  keepState($("#histBox"), () => put($("#histBox"), el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "파트"), el("th", {}, "결과"), el("th", {class:"hide-s"}, "시간·토큰"), el("th", {}, ""))), el("tbody", {}, rows))));
+}
+let histSig = null;
+async function loadDetail(id, quiet){ try { DETAIL[id] = await api("run?id=" + encodeURIComponent(id)); } catch(e){ if (!quiet) toast(e.message, "bad"); } }
+async function toggleDetail(id){ if (OPEN === id){ OPEN = null; renderRuns(); return; } OPEN = id; renderRuns(); await loadDetail(id); renderRuns(); }
+function detailView(d){
+  const parts = [];
+  if (d.error) parts.push(el("div", {class:"bad-txt"}, d.error));
+  if (d.status === "questions" && !d.answered_by && d.questions_list.length) parts.push(questionForm(d));
+  if (d.result_text) parts.push(el("pre", {class:"result", "data-keep": "res-" + d.id}, d.result_text));
+  if (d.cost != null) parts.push(el("div", {class:"gate"}, "API 요금으로 환산하면 약 $" + Number(d.cost).toFixed(2) + " (구독 플랜은 따로 청구되지 않고 한도에서 빠집니다) · 대화 " + (d.turns || "—") + "턴"));
+  const u = usageMeter(d.rate); if (u) parts.push(u);
+  if (d.answers && d.answers.length) parts.push(el("div", {class:"gate"}, "보낸 답: " + d.answers.map(a => a.id + " " + a.answer).join(" / ")));
+  parts.push(el("details", {"data-keep": "det-" + d.id}, el("summary", {style:"cursor:pointer;color:var(--muted)"}, "작업 기록 (" + d.activity.length + "줄)"), renderLog(d.activity, "log-" + d.id),
+    el("button", {class:"btn sm", type:"button", style:"margin-top:8px", onclick: () => api("open", {what:"run", id:d.id}).catch(e => toast(e.message, "bad"))}, "기록 폴더 열기")));
+  return el("div", {class:"det"}, parts);
+}
+const QDRAFT = {};                                          // answers being written, per run: survive re-renders
+function questionForm(d){
+  const dr = QDRAFT[d.id] ||= {got: {}, note: ""};
+  const got = dr.got;
+  const qs = d.questions_list.map(q => {
+    const name = "q_" + d.id + "_" + q.id;
+    const picked = q.options.includes(got[q.id]);
+    const free = el("input", {type:"text", value: got[q.id] && !picked ? got[q.id] : "", placeholder: q.options.length ? "직접 입력 (위 보기 대신)" : "답",
+      oninput: e => { got[q.id] = e.target.value; document.querySelectorAll(`input[name="${CSS.escape(name)}"]`).forEach(r => r.checked = false); }});
+    return el("div", {class:"q"}, el("div", {class:"qt"}, q.id + (q.topic ? " · " + q.topic : "")), q.text ? el("div", {class:"qx"}, q.text) : null,
+      q.where ? el("div", {class:"qw"}, q.where) : null,
+      q.options.map(o => el("label", {class:"opt"}, el("input", {type:"radio", name, value:o, checked: got[q.id] === o, onchange: () => { got[q.id] = o; free.value = ""; }}), el("span", {}, o))), free);
+  });
+  const note = el("textarea", {placeholder:"모든 질문에 덧붙일 말 (선택)", style:"height:56px;padding:8px 10px", oninput: e => dr.note = e.target.value});
+  note.value = dr.note;
+  const send = el("button", {class:"btn primary", type:"button", onclick: async () => {
+    const answers = Object.entries(got).filter(([k, v]) => String(v).trim()).map(([id, answer]) => ({id, answer}));
+    if (!answers.length && !note.value.trim()){ toast("답을 하나 이상 고르거나 적으세요", "bad"); return; }
+    send.disabled = true;
+    try { await api("runs/answer", {id:d.id, answers, note: note.value}); delete QDRAFT[d.id]; toast("답을 보냈습니다. 같은 대화를 이어서 새 버전을 그립니다."); OPEN = null; await refreshRuns(); }
+    catch(e){ toast(e.message, "bad"); send.disabled = false; } }}, "답 보내고 고치기 (새 버전)");
+  return el("div", {class:"qs"}, el("b", {}, "AI가 묻는 것"), qs, note, el("div", {}, send, el("span", {class:"gate", style:"margin-left:10px"}, "답하지 않은 질문은 AI가 지금 도면대로 둡니다")));
+}
+setInterval(() => { document.querySelectorAll(".clock[data-since]").forEach(c => c.textContent = fmtDur(Date.now()/1000 - Number(c.dataset.since))); }, 1000);
+setInterval(() => { if (S && drawLoaded && (document.querySelector("#tab-draw.on") || (RUNS && RUNS.runs.some(r => r.status === "running" || r.status === "queued")))) refreshRuns(); }, 3000);
+
 /* ------------------------------------------------------------------ profile, nav, quit */
 $("#profileBtn").onclick = () => { const p = S.profile || {}; $("#pName").value = p.name || ""; $("#pDept").value = p.dept || ""; $("#profileDlg").showModal(); };
 $("#profileForm").addEventListener("submit", async e => {
@@ -700,19 +1016,24 @@ function showTab(name){
   if (name === "doctor" && !doctorRan){ doctorRan = true; runDoctor(); }
   if (name === "jobs" && !jobsLoaded){ jobsLoaded = true; loadJobs(); }
   if (name === "rules") renderOutline();
+  if (name === "draw") loadDraw();
   history.replaceState(null, "", location.pathname + location.search + "#" + name);
   window.scrollTo(0, 0);
 }
 document.querySelectorAll("#nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 $("#quitBtn").onclick = async () => {
   if (S && (dirtyKeys().length || bodyDirty()) && !window.confirm("저장하지 않은 변경이 있습니다. 그래도 종료할까요?")) return;
-  try { await api("quit", {}); } catch(e){}
+  try { const r = await api("quit", {});
+    if (r.busy){
+      if (!window.confirm("그리는 중이거나 기다리는 도면이 있습니다. 종료하면 지금 그리는 것은 멈추고(SolidWorks 정리), 대기열은 비웁니다. 종료할까요?")) return;
+      await api("quit", {force:true});
+    } } catch(e){}
   S = null;
   document.body.replaceChildren(el("div", {class:"closed"}, el("h1", {}, "설정 화면을 닫았습니다"), el("p", {}, "이 탭을 닫아도 됩니다. 다시 열려면 터미널에서 claudedrawing settings")));
 };
 setInterval(() => { if (S) api("ping").catch(() => {}); }, 60000);
 
-load().then(() => { const h = location.hash.slice(1); if (["rules","jobs","doctor","share"].includes(h)) showTab(h); })
+load().then(() => { const h = location.hash.slice(1); showTab(["settings","rules","jobs","doctor","share","draw"].includes(h) ? h : "draw"); })
   .catch(e => document.body.replaceChildren(el("div", {class:"closed"}, el("h1", {}, "설정을 읽지 못했습니다"), el("p", {}, e.message))));
 </script>
 </body>

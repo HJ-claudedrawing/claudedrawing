@@ -34,7 +34,10 @@ def main():
     shots = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
     home = tempfile.mkdtemp(prefix="cd_webui_test_")
     prof = tempfile.mkdtemp(prefix="cd_webui_browser_")
-    env = dict(os.environ, USERPROFILE=home, HOME=home, PYTHONUTF8="1", CD_SELFTEST="1")
+    os.makedirs(os.path.join(home, "parts"))
+    open(os.path.join(home, "parts", "Fake_Part.SLDPRT"), "wb").write(b"not a real part")
+    env = dict(os.environ, USERPROFILE=home, HOME=home, PYTHONUTF8="1", CD_SELFTEST="1",
+               CLAUDEDRAWING_AGENT_CMD=os.path.join(HERE, "fake_claude.py"), FAKE_CLAUDE_SECONDS="3")
     srv = subprocess.Popen([sys.executable, os.path.join(SKILL, "scripts", "app.py"), "settings", "--no-browser"], env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
     try:
@@ -46,7 +49,7 @@ def main():
         assert url, "server did not start"
         if shots:
             os.makedirs(shots, exist_ok=True)
-            for tab in ("settings", "rules", "jobs", "doctor", "share"):
+            for tab in ("draw", "settings", "rules", "jobs", "doctor", "share"):
                 subprocess.run([exe, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--user-data-dir=" + prof,
                                 "--window-size=1400,1700", "--virtual-time-budget=30000",
                                 "--screenshot=" + os.path.join(shots, "tab_%s.png" % tab), url + "#" + tab],
@@ -67,7 +70,7 @@ def main():
     finally:
         try:
             tok = url.split("t=")[1]
-            req = urllib.request.Request(url.split("/?")[0] + "/api/quit", data=b"{}", method="POST",
+            req = urllib.request.Request(url.split("/?")[0] + "/api/quit", data=b'{"force": true}', method="POST",
                                          headers={"X-CD-Token": tok, "Content-Type": "application/json"})
             urllib.request.urlopen(req, timeout=5).read()
         except Exception:

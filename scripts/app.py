@@ -14,8 +14,10 @@
 
 `claudedrawing` is bin/claudedrawing.cmd (or bin/claudedrawing for Git Bash); `python scripts/app.py ...` works too.
 The settings page binds to 127.0.0.1 only, needs the random token in its URL for every API call, checks the Host
-header, writes only ~/.claude/claudedrawing/{preferences.md, profile.json, backups/}, and opens only paths it reads
-from job records. Nothing is sent anywhere; `doctor` asks `gh` about the GitHub login (that call goes to GitHub).
+header, writes only ~/.claude/claudedrawing/{preferences.md, profile.json, workspace.json, backups/} and the work folder
+the user made for drawing from the page, and opens only paths it reads from job records. `doctor` asks `gh` about the
+GitHub login (that call goes to GitHub). The 도면 그리기 tab starts Claude Code (`claude -p`, runner.py): that run talks
+to Anthropic with the user's own Claude login, like Claude Code in a terminal.
 """
 import argparse
 import datetime
@@ -38,6 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import job as jobmod
 import prefs_io as P
+import runner as runmod
 
 SKILL = jobmod.SKILL
 BIN = os.path.join(SKILL, "bin")
@@ -137,13 +140,20 @@ def printers():
 
 
 def sw_processes():
+    """(running SolidWorks PIDs, the session state of an instance claudedrawing started that is still running, or None).
+    Looks in every work root: the terminal's temp folder and the settings page's work folder."""
     rc, out = _run(["tasklist", "/FO", "CSV", "/NH", "/FI", "IMAGENAME eq SLDWORKS.exe"])
     pids = [int(x) for x in re.findall(r'"SLDWORKS\.exe","(\d+)"', out or "", re.I)]
-    try:
-        st = json.load(open(os.path.join(jobmod.WORK_ROOT, "sw_session.json"), encoding="utf-8"))
-    except Exception:
-        st = None
-    return pids, st
+    found = None
+    for root in jobmod.work_roots():
+        try:
+            st = json.load(open(os.path.join(root, "sw_session.json"), encoding="utf-8"))
+        except Exception:
+            continue
+        st["root"] = root
+        if found is None or (st.get("pid") in pids and found.get("pid") not in pids):
+            found = st
+    return pids, found
 
 
 def git_info():
@@ -294,8 +304,13 @@ def doctor(network=True):
     pids, st = sw_processes()
     mine = st and st.get("pid") in pids and st["pid"] not in st.get("foreign", [])
     if mine:
-        add("session", "SolidWorks 세션", "warn", "claudedrawing이 띄운 SolidWorks(PID %d)가 아직 실행 중" % st["pid"],
+        add("session", "SolidWorks 세션", "warn", "claudedrawing이 띄운 SolidWorks(PID %d)가 아직 실행 중%s" % (
+            st["pid"], "" if os.path.normcase(st["root"]) == os.path.normcase(jobmod.WORK_ROOT) else " (설정 화면에서 그리는 중일 수 있음)"),
             C + " finish")
+    elif st:
+        add("session", "SolidWorks 세션", "warn",
+            "지난 작업이 SolidWorks를 정리하지 못하고 끝났습니다. '치수 값 입력' 옵션(도구 > 옵션 > 일반)이 꺼진 채일 수 있습니다",
+            "SolidWorks 옵션 > 일반 > '치수 값 입력'을 다시 켜기")
     else:
         add("session", "SolidWorks 세션", "ok",
             ("실행 중인 SolidWorks %s는 사용자 세션이라 건드리지 않습니다" % pids) if pids else "남은 claudedrawing 인스턴스 없음",
@@ -386,6 +401,10 @@ def doctor(network=True):
             " · ".join("%s %s" % (r["title"], {"ok": "연결됨", "missing": "스킬 연결 안 됨", "other": "다른 폴더가 있음: " + r["path"]}[r["state"]])
                        for r in have),
             (C + " link") if any(r["state"] == "missing" for r in bad) else "")
+    ws = runmod.workspace_info()
+    add("workspace", "작업 폴더", "ok" if ws["path"] else "warn",
+        ws["path"] or ("정한 폴더가 없어졌습니다: %s" % ws["configured"] if ws["missing"] else "설정 화면에서 그리려면 전용 폴더가 필요합니다"),
+        "" if ws["path"] else "설정 화면 > 도면 그리기")
     add("command", "claudedrawing 명령", "ok" if on_path() else "warn",
         BIN if on_path() else "PATH에 없어 지금은 python으로 실행합니다. 등록하면 어디서나 'claudedrawing'으로 실행됩니다",
         "" if on_path() else C + " login --path")
@@ -416,6 +435,7 @@ class Server(http.server.ThreadingHTTPServer):
 
     def __init__(self, port):
         super().__init__(("127.0.0.1", port), Handler)
+        self.runner = runmod.Runner()
         self.token = secrets.token_urlsafe(18)
         self.last = time.monotonic()
         self.loaded = False
@@ -512,6 +532,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return {"backups": P.backups()}
         if path == "ping":
             return {"ok": True}
+        if path == "agent":
+            return {"claude": runmod.claude_status(force="force" in q), "codex": {"installed": bool(shutil.which("codex")), "held": True}}
+        if path == "workspace":
+            return runmod.workspace_info()
+        if path == "runs":
+            rn = self.server.runner
+            return {"runs": [rn.summary(r) for r in rn.all()[:60]], "models": runmod.MODELS, "efforts": runmod.EFFORTS, "default": runmod.DEFAULT,
+                    "workspace": jobmod.workspace()}
+        if path == "run":
+            return self.server.runner.detail((q.get("id") or [""])[0])
         raise ValueError("unknown: " + path)
 
     def api_post(self, path, b):
@@ -532,10 +562,51 @@ class Handler(http.server.BaseHTTPRequestHandler):
             bk = P.restore(str(b.get("file") or ""))
             return {"ok": True, "backup": os.path.basename(bk)}
         if path == "open":
-            p = P.job_path(str(b.get("id") or ""), str(b.get("what") or ""))
+            if b.get("what") == "workspace":
+                p = jobmod.workspace()
+            elif b.get("what") == "run":
+                p = os.path.dirname(self.server.runner._path(str(b.get("id") or "")))
+            else:
+                p = P.job_path(str(b.get("id") or ""), str(b.get("what") or ""))
+            if not p or not os.path.exists(p):
+                raise FileNotFoundError(p or "없음")
             os.startfile(p)
             return {"ok": True}
+        if path == "agent/login":
+            runmod.claude_login()
+            return {"ok": True}
+        if path == "pick":
+            kind = "part" if b.get("kind") == "part" else "folder"
+            ws = runmod.workspace_info()
+            got = runmod.pick(kind, ws.get("last_part_dir") if kind == "part" else None)
+            if kind == "part" and got:
+                runmod.remember("last_part_dir", os.path.dirname(got[0]))
+            return {"paths": got}
+        if path == "workspace/check":
+            return runmod.check_folder(b.get("path"))
+        if path == "workspace/set":
+            return {"ok": True, "path": runmod.set_workspace(b.get("path")), "info": runmod.workspace_info()}
+        if path == "runs/new":
+            parts = [runmod.check_part(x) for x in (b.get("parts") or [])]
+            if not parts:
+                raise ValueError("파트를 고르세요")
+            if not runmod.claude_status().get("logged_in"):
+                raise ValueError("Claude에 먼저 로그인하세요")
+            runs = [self.server.runner.enqueue("draw", x, b.get("model"), b.get("effort"), b.get("note")) for x in parts]
+            runmod.remember("last_part_dir", os.path.dirname(parts[-1]))
+            return {"ok": True, "ids": [r["id"] for r in runs]}
+        if path == "runs/stop":
+            r = self.server.runner.cancel(str(b.get("id") or ""))
+            return {"ok": True, "status": r and r.get("status")}
+        if path == "runs/answer":
+            r = self.server.runner.answer(str(b.get("id") or ""), b.get("answers") or [], b.get("note") or "")
+            return {"ok": True, "id": r["id"]}
+        if path == "runs/continue":
+            r = self.server.runner.resume(str(b.get("id") or ""))
+            return {"ok": True, "id": r["id"]}
         if path == "quit":
+            if self.server.runner.busy() and not b.get("force"):
+                return {"ok": False, "busy": True}
             threading.Thread(target=self.server.shutdown, daemon=True).start()
             return {"ok": True}
         raise ValueError("unknown: " + path)
@@ -546,9 +617,14 @@ def serve(port=0, browser=True, idle=300):
     print("설정 화면: %s" % srv.url)
     print("(이 PC에서만 열립니다. 닫으려면 페이지의 '종료' 또는 Ctrl+C)", flush=True)
 
+    srv.runner.start()
+
     def watchdog():
         while True:
             time.sleep(5)
+            if srv.runner.busy():                            # a drawing is running or waiting: keep serving
+                srv.last = time.monotonic()
+                continue
             quiet = time.monotonic() - srv.last
             if (srv.loaded and quiet > idle) or (not srv.loaded and quiet > 900):
                 print("페이지가 닫혀 설정 화면을 끝냅니다.", flush=True)
@@ -562,6 +638,7 @@ def serve(port=0, browser=True, idle=300):
     except KeyboardInterrupt:
         pass
     finally:
+        srv.runner.shutdown()
         srv.server_close()
     print("설정 화면을 닫았습니다.")
 
