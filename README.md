@@ -64,7 +64,7 @@ python "$env:USERPROFILE\.claude\skills\claudedrawing\scripts\app.py" login
 
 Claude Code나 Codex를 다시 시작하면 스킬 목록에 `claudedrawing`이 보입니다.
 
-단계마다 화면에 무엇이 나와야 하는지는 **[docs/guide.html](docs/guide.html)** (사용 가이드)에 있습니다. GitHub에서는 HTML 코드로 보이니, 받은 폴더에서 더블클릭해 여세요.
+단계마다 화면에 무엇이 나와야 하는지는 **[사용 가이드](https://claude.ai/artifact/CZE61xQjJjMdTLreDbpSx5)**에 있습니다. 같은 내용이 [docs/guide.html](docs/guide.html)에도 있습니다. GitHub에서는 이 파일이 HTML 코드로 보이니, 받은 폴더에서 더블클릭해 여세요.
 
 업데이트는 `claudedrawing update`(= `git pull --ff-only`)로 합니다.
 
