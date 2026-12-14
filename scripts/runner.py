@@ -402,6 +402,80 @@ def pick(kind, initial=None):
     return [os.path.normpath(l.strip()) for l in (out or "").splitlines() if l.strip() and not l.startswith("Traceback")]
 
 
+# ----------------------------------------------------------------------------- open a folder or file in front
+def _explorer_windows():
+    """[(hwnd, folder path)] of the open File Explorer windows"""
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()        # the page's request threads have no COM apartment of their own
+    try:
+        out = []
+        for w in win32com.client.Dispatch("Shell.Application").Windows():
+            try:
+                if os.path.basename(str(w.FullName)).lower() == "explorer.exe":
+                    out.append((int(w.HWND), str(w.Document.Folder.Self.Path)))
+            except Exception:
+                pass
+        return out
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def _same(a, b):
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def _to_front(hwnd):
+    """bring a window in front of the browser. Windows refuses SetForegroundWindow from a background process
+    (this server), so borrow the foreground thread's input queue for the call; returns True when it worked"""
+    import ctypes
+    u = ctypes.windll.user32
+    if u.IsIconic(hwnd):
+        u.ShowWindow(hwnd, 9)                               # SW_RESTORE
+    fg = u.GetForegroundWindow()
+    if fg == hwnd:
+        return True
+    me, other = ctypes.windll.kernel32.GetCurrentThreadId(), u.GetWindowThreadProcessId(fg, None)
+    attached = bool(other and other != me and u.AttachThreadInput(me, other, True))
+    try:
+        u.BringWindowToTop(hwnd)
+        u.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            u.AttachThreadInput(me, other, False)
+    if u.GetForegroundWindow() != hwnd:                     # last resort: flash it in the taskbar at least
+        u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0003)        # HWND_TOPMOST, no move/size
+        u.SetWindowPos(hwnd, -2, 0, 0, 0, 0, 0x0003)        # back to normal, now above the browser
+    return u.GetForegroundWindow() == hwnd
+
+
+def open_path(p):
+    """show a folder (reusing its Explorer window if one is open) or open a file, in front of the browser"""
+    p = os.path.normpath(p)
+    if not os.path.isdir(p):
+        os.startfile(p)                                     # a file opens in its own app, which takes the front
+        return {"ok": True}
+    try:
+        for h, f in _explorer_windows():
+            if _same(f, p):
+                return {"ok": True, "front": _to_front(h), "reused": True}
+        before = {h for h, _ in _explorer_windows()}
+    except Exception:
+        before = None
+    os.startfile(p)
+    if before is None:
+        return {"ok": True}
+    for _ in range(40):                                     # the new window takes ~0.3-2 s to appear
+        time.sleep(0.1)
+        try:
+            new = [h for h, f in _explorer_windows() if h not in before and _same(f, p)]
+        except Exception:
+            break
+        if new:
+            return {"ok": True, "front": _to_front(new[0])}
+    return {"ok": True}
+
+
 def check_part(p):
     p = os.path.abspath(str(p or "").strip().strip('"'))
     if not p.lower().endswith(".sldprt"):

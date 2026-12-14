@@ -569,8 +569,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 p = P.job_path(str(b.get("id") or ""), str(b.get("what") or ""))
             if not p or not os.path.exists(p):
                 raise FileNotFoundError(p or "없음")
-            os.startfile(p)
-            return {"ok": True}
+            return runmod.open_path(p)
         if path == "agent/login":
             (runmod.gpt_login if b.get("agent") == "gpt" else runmod.claude_login)()
             return {"ok": True}
