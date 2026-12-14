@@ -146,7 +146,7 @@ claudedrawing finish       # claudedrawing이 띄운 SolidWorks만 닫기
 ## 구성
 
 ```
-SKILL.md                 AI가 따르는 작업 순서와 규칙
+SKILL.md                 AI가 따르는 작업 순서와 규칙 (Claude·GPT 공통)
 preferences.default.md   선호 설정 기본값 (첫 실행 때 사용자 폴더로 복사)
 scripts/                 swconn(연결), job(이름·버전·선호), survey(조사), template(템플릿 분석),
                          drawlib(도면 작성), inventory(도면 읽기), coverage(누락 검사), check(배치 검사),
@@ -155,6 +155,8 @@ scripts/app.py           login, settings(설정 화면 = webui.html), doctor, jo
 scripts/runner.py        설정 화면에서 그리기: 작업 폴더, 대기열, claude -p / codex exec 실행·중지·이어서, 질문
 scripts/runguard.py      그 실행의 권한 훅
 references/              SolidWorks API 함정, 주기 형식, 데이텀 전략, CNC 기준, 수정 루프, drawlib API
+references/agent-claude.md · agent-codex.md
+                         AI마다 다른 점(실행 환경, 도구, 백그라운드 제약). 자기 것 하나만 읽음
 examples/                데모 파트 생성기, 빌드 스크립트 예, 수정 스크립트 예
 docs/guide.html          사용 가이드 (설치 단계별 화면)
 bin/                     claudedrawing.cmd (Windows), claudedrawing (Git Bash)

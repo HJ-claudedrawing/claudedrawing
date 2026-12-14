@@ -40,6 +40,7 @@ MODELS = [{"id": "claude-opus-5-5", "label": "Opus 5.5"}]
 EFFORTS = ["high", "xhigh", "max"]             # Claude Code --effort
 GPT_EFFORTS = ["medium", "high", "xhigh"]      # Codex model_reasoning_effort (the Codex app calls xhigh "Extra high")
 EFFORT_LABELS = {"gpt": {"xhigh": "extra high"}}
+AGENT_GUIDE = {"claude": "agent-claude.md", "gpt": "agent-codex.md"}   # references/: what differs per agent
 DEFAULT = {"model": "claude-opus-5-5", "effort": "xhigh"}
 GPT_FALLBACK = [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol"}]
 AGENT_NAMES = {"claude": "Claude", "gpt": "GPT"}
@@ -610,7 +611,8 @@ def prompt_draw(run, ws):
     s = ["claudedrawing 스킬로 이 파트의 가공 도면을 그려라.",
          "파트: %s" % run["part"],
          "파트 파일은 절대 수정하지 않는다.",
-         "스킬 위치: %s (SKILL.md를 먼저 끝까지 읽고 그대로 따른다. 필요한 references도 읽는다)" % _rel(SKILL)]
+         "스킬 위치: %s (SKILL.md를 먼저 끝까지 읽고 그대로 따른다. 그다음 에이전트 안내 references/%s를 읽는다. "
+         "다른 에이전트의 안내 파일은 읽지 않는다. 필요한 references도 읽는다)" % (_rel(SKILL), AGENT_GUIDE[run.get("agent") or "claude"])]
     if run.get("note"):
         s.append("사용자 추가 지시: %s" % run["note"])
     s += ["",

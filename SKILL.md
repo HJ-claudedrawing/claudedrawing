@@ -9,10 +9,11 @@ description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)�
 
 `SKILL_DIR` = 이 파일이 있는 폴더. 명령은 `python SKILL_DIR/scripts/<file>.py ...`로 실행한다. 한글이 섞인 출력은 `PYTHONUTF8=1`을 켜고 본다.
 
-**실행 환경 (Codex에서 특히 중요).** 이 스킬의 명령은 사용자 Windows 계정으로, 샌드박스 밖에서 돌아야 한다. SolidWorks를 사용자 라이선스로 띄우고, 사용자 레지스트리(HKCU)의 SolidWorks 템플릿 폴더와 `~/.claude/claudedrawing`의 설정을 읽기 때문이다.
-- Codex의 Windows 샌드박스는 명령을 다른 Windows 사용자(`codexsandboxoffline`)로 실행한다. 그 안에서는 `python`부터 못 찾는다(`CreateProcessAsUserW failed: 2`). 이런 오류가 나면 같은 명령을 권한 상승(escalated)으로 다시 요청하거나, 사용자에게 `codex -s danger-full-access`로 다시 시작해 달라고 한다. 샌드박스 안에서 우회하지 않는다.
-- 빌드, `finalize.py`, `revise.py finish`는 몇 분 걸린다. 명령 시간 제한을 15분 정도로 넉넉히 준다.
-- 렌더 PNG(`model_*.png`, `sheet.png`, 크롭)는 에이전트의 이미지 보기 기능으로 직접 연다.
+**에이전트별 안내를 이어서 읽는다.** 이 파일은 두 에이전트 공통이다. 실행 환경(샌드박스, 명령 시간 제한), 도구 이름, 백그라운드 실행의 도구 제약은 에이전트마다 달라서 따로 두었다. 이 파일 다음에 **자기 것 하나만** 읽는다.
+- Claude Code: `references/agent-claude.md`
+- Codex(GPT): `references/agent-codex.md`
+
+공통: 이 스킬의 명령은 사용자 Windows 계정으로 돈다(SolidWorks 라이선스, HKCU 템플릿 폴더, `~/.claude/claudedrawing` 설정을 쓰기 때문). 렌더 PNG(`model_*.png`, `sheet.png`, 크롭)는 에이전트의 이미지 보기 기능으로 직접 연다.
 
 ## 0. 지켜야 할 규칙
 
@@ -183,9 +184,9 @@ python scripts/revise.py finish <work> [--keep-sw]   # finalize 전부(인쇄·�
 
 ## 6. 백그라운드 실행 (설정 화면에서 시작)
 
-설정 화면의 **도면 그리기** 탭에서 시작한 실행은 사람이 지켜보지 않는다. 환경 변수 `CLAUDEDRAWING_BACKGROUND=1`이 켜져 있고, 프롬프트에도 그렇게 적혀 있다. 이때는 위 절차에 아래를 더한다 (사용자 결정 2026-12-07). Claude(`claude -p`)와 GPT(`codex exec`, `CLAUDEDRAWING_AGENT=gpt`) 모두 같은 규칙이다.
+설정 화면의 **도면 그리기** 탭에서 시작한 실행은 사람이 지켜보지 않는다. 환경 변수 `CLAUDEDRAWING_BACKGROUND=1`이 켜져 있고, 프롬프트에도 그렇게 적혀 있다. 이때는 위 절차에 아래를 더한다 (사용자 결정 2026-12-07). Claude와 GPT 모두 같은 규칙이고, 에이전트마다 다른 도구 제약은 `references/agent-claude.md` / `references/agent-codex.md`의 "백그라운드 실행"에 있다.
 
-1. **묻지 않고 끝까지 그린다.** 검사가 0 / 0 / 0이 될 때까지 간다. 사용자에게 묻는 도구(`AskUserQuestion`, Codex의 `request_user_input`)는 막혀 있다.
+1. **묻지 않고 끝까지 그린다.** 검사가 0 / 0 / 0이 될 때까지 간다. 사용자에게 묻는 도구는 막혀 있다.
    - 1절의 "얇은 면은 그리기 전에 묻는다"는 여기서는 "도면에 덮지 않고(MDL 빨간 원이 남게) 그리고, 질문으로 남긴다"로 바뀐다.
    - 모르는 값(도번, 수량, 후처리, 탭 깊이 등)은 비워 두고 질문으로 남긴다. 지어내지 않는다(규칙 6).
    - 판단이 갈리는 것(일반 주석으로 처리할지, 예외로 둘지)은 안전한 쪽으로 그리고, 고른 것을 질문으로 남긴다.
@@ -199,10 +200,8 @@ python scripts/revise.py finish <work> [--keep-sw]   # finalize 전부(인쇄·�
    ]}
    ```
    - `text`는 도면을 보지 않은 사람도 알 수 있게 쓴다(무엇이, 어디에, 왜 묻는지). `options`는 2~4개, 없으면 빈 목록(직접 입력).
-3. **파일은 작업 폴더 안에만 쓴다** (`$CLAUDEDRAWING_WORKSPACE`). TEMP가 `<작업 폴더>/tmp`로 잡혀 있어 job 폴더는 저절로 그 안에 생긴다. 완성 도면은 스크립트가 평소처럼 설정의 저장 폴더에 저장한다. 이것은 허용된 동작이니 `job.json`의 `out_dir`·`drawing`·`pdf`나 템플릿 캐시 위치를 작업 폴더로 바꾸지 않는다(GPT가 그렇게 바꾼 적이 있다, 2026-12-09).
+3. **파일은 작업 폴더 안에만 쓴다** (`$CLAUDEDRAWING_WORKSPACE`). TEMP가 `<작업 폴더>/tmp`로 잡혀 있어 job 폴더는 저절로 그 안에 생긴다. 완성 도면은 스크립트가 평소처럼 설정의 저장 폴더에 저장한다. 이것은 허용된 동작이니 `job.json`의 `out_dir`·`drawing`·`pdf`나 템플릿 캐시 위치를 작업 폴더로 바꾸지 않는다.
 4. **명령은 python과 읽기 명령만** 통과한다(`scripts/runguard.py`). `rm`, `git`, `$( )`, PowerShell 스크립트 블록 등은 막힌다. 막히면 같은 일을 하는 python 스크립트를 작업 폴더에 써서 돌린다. 하위 에이전트·웹·MCP는 쓰지 않는다.
-   - Codex: 명령은 PowerShell에서 돈다. 변수 대입(`$x = ...`), 스크립트 블록(`{ }`), 파일을 쓰는 cmdlet도 막힌다. python 코드는 작은따옴표 here-string(`@' ... '@ | python -`)으로 넘겨도 된다. 파일은 `apply_patch`로 작업 폴더 안에만 만든다.
-   - Codex는 훅이 실행되지 못하면 도구를 그냥 통과시킨다. 그래서 설정 화면은 훅 기록(`guard.log`)에 없는 도구가 실행되면 그 즉시 실행을 멈춘다.
 5. **끝나면 내 SolidWorks를 닫는다** (`--keep-sw` 없이 finalize, 또는 `swconn.py finish`). 설정 화면도 실행이 끝나면 한 번 더 확인해 닫는다.
 6. **마지막 응답은 3절 보고를 짧게** 쓴다. 설정 화면의 실행 기록에 그대로 보인다.
 7. **답을 받아 이어지는 실행**("사용자가 질문에 답했다")에서는 `survey.py`로 새 job(v n+1)을 만들고, 이전 job의 `build.py`·`views.py`·`waivers.json`을 가져와 고친다. 이전 버전 파일은 덮어쓰지 않는다. "모델 수정 필요" 답은 도면 숫자를 바꾸지 않고 보고에 남긴다(규칙 7).

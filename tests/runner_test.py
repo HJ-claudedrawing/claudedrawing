@@ -88,6 +88,12 @@ def main():
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
+    # each agent is pointed at its own guide only, and both guides exist
+    for agent, mine, other in (("claude", "agent-claude.md", "agent-codex.md"), ("gpt", "agent-codex.md", "agent-claude.md")):
+        pr = runner.prompt_draw({"part": "C:/x/p.SLDPRT", "dir": "C:/w/runs/r", "agent": agent}, "C:/w")
+        ok("%s prompt names %s only" % (agent, mine), mine in pr and other not in pr, pr[:300])
+        ok("%s exists" % mine, os.path.isfile(os.path.join(runner.SKILL, "references", mine)))
+
     print("\n".join(out))
     bad = sum(1 for l in out if l.startswith("FAIL"))
     print("\n%d ok, %d failed" % (len(out) - bad, bad))
