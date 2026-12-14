@@ -14,10 +14,16 @@ Checks
  2. positions: on each axis, every plane position (outer faces, steps, pocket walls and floors) and
     every hole centre must be connected to the datum through linear dimensions
     (a dimension symmetric about a connected position connects both ends; P.C.D callouts locate their holes)
- 3. radii: every internal radius / outer round value appears in a radius dimension or a note
+ 1b. values are compared as numbers (DP 51.35 is not 51.3, ⌴ Ø8 is not Ø18); counterbore on the far side ('(양면)' or
+    its own line), countersink (dia X angle), P.C.D pitch angle = the part's equal pitch (an uneven pattern has none)
+ 2b. linear rows: '16x' + pitch 16 connects a whole row when every position of it exists on the part; '17x' + 10.8 on
+    one groove of that row adds the same offset at every row position
+ 3. radii: every internal radius / outer round value appears in a radius dimension or a note; per place, a warning
+    when the callouts' 'Nx' add up to fewer than the sketch radius places (not counted as missing yet)
  4. FeatureManager fillet and chamfer features, PER PLACE: each place (chain of faces, incl. pattern and
     mirror copies) needs an R / C callout attached to it, an 'Nx' callout of the same shape, a general
     note ('R0.5 이하', '지시하지 않은 모깎기 R3') or a waiver
+ 4b. a callout claiming more places than the part has ('99x R1' for 64) is one missing
  5. outer diameters (round parts) appear as a dimension value
  6. oblique planes (contour definition): a face that is not normal to x / y / z (a slanted rib, the side of
     a radial pocket, a draft) needs its orientation AND position on the drawing: an angle dimension on one
@@ -179,11 +185,33 @@ class Notation:
         return None
 
     def has_depth(self, text, depth):
-        """the depth word (DP / the user's depth_prefix) and the depth value are in the callout"""
-        num = _num(depth)
+        """the depth word (DP / the user's depth_prefix) followed by exactly this depth (51.35 is not 51.3)"""
         if not self.depth_word:                             # depth_prefix "" : the number alone states the depth
-            return num in text
-        return any(w in text for w in self.depth_words) and num in text
+            return any(abs(x - float(depth)) < TOL for x in _numbers(text))
+        return any(abs(float(x) - float(depth)) < TOL for x in re.findall(self.depth_re, text or ""))
+
+    def pcd_angle(self, text):
+        """the pitch angle a P.C.D callout states ('P.C.D: Ø70, 120°' -> 120.0), or None"""
+        for r in self.pcd:
+            m = re.search(r, text or "")
+            if m and "a" in m.groupdict() and m.group("a"):
+                return float(m.group("a"))
+        return None
+
+
+def _numbers(text):
+    """every number in a text, as floats ('⌴ Ø8 ↧ 4.4' -> [8.0, 4.4])"""
+    return [float(x) for x in re.findall(r"(?<![\d.])\d+(?:\.\d+)?", str(text or ""))]
+
+
+def _has_values(text, *vals):
+    """all these values appear as whole numbers in the text (8 is not found in 18 or 8.5)"""
+    got = _numbers(text)
+    return all(any(abs(g - float(v)) < TOL for g in got) for v in vals)
+
+
+def _lines_with(full, symbol):
+    return [ln for ln in str(full or "").splitlines() if symbol in ln] or ([full] if symbol in str(full or "") else [])
 
 
 def _hole_n(text1, notation=None):
@@ -308,7 +336,7 @@ def feature_places(feats, items, kind, waived, views=None, notation=None, per_vi
     def desc(it):
         return "%s '%s'" % (it["view"], (_text(it) or _num(it.get("value", 0))).strip().replace("\n", " / ")[:40])
 
-    out, direct = [], []
+    out, direct, excess = [], [], []
     allp = []
     for f in feats:
         rec = {"feature": f["name"], "size": sizes(f), "suppressed": f.get("suppressed"), "places": []}
@@ -343,6 +371,10 @@ def feature_places(feats, items, kind, waived, views=None, notation=None, per_vi
             continue
         if n <= 1:
             continue
+        alike = [1 for p, c, vals, f in allp if c["side"] == c0["side"] and c["axes"] == c0["axes"]
+                 and any(abs(a - b) < TOL for a in vals for b in vals0)]
+        if n > len(alike):                                  # '99x R1' where the part has 64 such places
+            excess.append({"callout": desc(it), "says": n, "places": len(alike), "feature": f0["name"]})
         look = np.array(views.get(it["view"], {}).get("R") or np.eye(3))[:, 2]
         same = [(p, c, f) for p, c, vals, f in allp if p["status"] == "missing" and c["side"] == c0["side"] and c["axes"] == c0["axes"]
                 and any(abs(a - b) < TOL for a in vals for b in vals0)]
@@ -360,6 +392,8 @@ def feature_places(feats, items, kind, waived, views=None, notation=None, per_vi
             p["status"], p["by"] = "general", "주석 (%s%s)" % (letter, "/".join(_num(v) for v in vals))
         elif p["id"] in waived or p["id"].split("#")[0] in waived:
             p["status"], p["by"] = "waived", waived.get(p["id"]) or waived.get(p["id"].split("#")[0])
+    if out:
+        out[0]["excess"] = excess                          # callouts that claim more places than the part has
     return out
 
 
@@ -394,6 +428,26 @@ def _record_sketch_points(it, records):
     return out
 
 
+def _angle_fits(a, n, tol=0.5):
+    """a stated angle (°) that this face makes: with x / y / z or with the plane normal to one of them
+    (a draft '구배 10°', a rib '45°', a slope from the horizontal ...), as an acute or obtuse reading"""
+    n = np.asarray(n, float)
+    n = n / (np.linalg.norm(n) or 1)
+    for k in range(3):
+        t = math.degrees(math.acos(min(1.0, abs(float(n[k])))))       # normal vs axis k = face vs plane normal to k
+        for c in (t, 90 - t, 180 - t, 90 + t):
+            if abs(a - c) <= tol:
+                return True
+    return False
+
+
+def _same_shape(r, q):
+    """pattern / mirror copies keep the area and, about a principal axis, one normal component's size"""
+    if abs(q["area"] - r["area"]) > max(0.05, 0.005 * r["area"]):
+        return False
+    return any(abs(abs(a) - abs(b)) < 0.01 for a, b in zip(r["n"], q["n"]))
+
+
 def oblique_faces(S, items, waived, records=None, planes=None):
     """check 6. planes = {face index: (n, p)} for surveys made before survey.json kept a point per plane."""
     skip = set(S.get("hole_faces") or []) | {t["face"] for t in S.get("thin_faces") or []}
@@ -418,7 +472,7 @@ def oblique_faces(S, items, waived, records=None, planes=None):
             continue
         s = {"kind": "plane", "n": np.asarray(n, float), "p": np.asarray(p, float), "box": f["box"]}
         wide = dict(s, box=[b - SKETCH_REACH for b in f["box"][:3]] + [b + SKETCH_REACH for b in f["box"][3:]])
-        angle, linear, angle_note = [], [], []
+        angle, linear, angle_note, wrong_angle = [], [], [], []
         for it in anns:
             on = False
             for e in it.get("entities") or []:
@@ -431,8 +485,11 @@ def oblique_faces(S, items, waived, records=None, planes=None):
             if not on:
                 continue
             if it["type"] == "note":
-                if "°" in _text(it):
+                stated = [float(x) for x in re.findall(r"(\d+(?:\.\d+)?)\s*°", _text(it))]
+                if any(_angle_fits(a, n) for a in stated):          # the angle must be this face's, not any '°'
                     angle_note.append(it.get("name"))
+                elif stated:
+                    wrong_angle.append("%s %s°" % (it.get("name"), "/".join(_num(a) for a in stated)))
             elif it.get("dim_type") == 3:
                 angle.append(it.get("name"))
             elif it.get("dim_type") not in (5, 6):
@@ -442,6 +499,7 @@ def oblique_faces(S, items, waived, records=None, planes=None):
         res[f["i"]] = {"face": f["i"], "area": f["area"], "n": np.round(np.asarray(n, float), 3).tolist(),
                        "center": [round((f["box"][k] + f["box"][k + 3]) / 2, 2) for k in range(3)],
                        "feature": f.get("feature"), "by": how, "touching": len(set(linear)) + len(angle) + len(angle_note),
+                       "wrong_angle": wrong_angle,
                        "_n": np.asarray(n, float), "_lin": sorted(set(linear))}
     # a face parallel to a defined one takes its angle from it: one linear dim to it (an offset / thickness) is enough
     for r in res.values():
@@ -457,7 +515,7 @@ def oblique_faces(S, items, waived, records=None, planes=None):
     groups = []
     for r in sorted(res.values(), key=lambda r: -r["area"]):
         for g in groups:
-            if abs(g[0]["area"] - r["area"]) <= max(0.05, 0.005 * r["area"]):
+            if _same_shape(g[0], r):
                 g.append(r)
                 break
         else:
@@ -476,6 +534,7 @@ def oblique_faces(S, items, waived, records=None, planes=None):
         for r in g:
             r["status"] = "defined" if r["by"] else ("alike" if by else status)
         out["groups"].append({"faces": ids, "area": g[0]["area"], "n": g[0]["n"], "center": g[0]["center"], "features": feats,
+                              "wrong_angle": sorted({w for r in g for w in r.get("wrong_angle") or []}),
                               "status": status, "by": ("face %d: %s" % (by["face"], by["by"])) if by else None,
                               "reason": reason, "touching": max(r["touching"] for r in g)})
         out["faces"] += g
@@ -499,6 +558,92 @@ def job_context(job, S):
     return records, planes
 
 
+def pattern_rows(rows, positions, notes, axis):
+    """linear patterns stated by a quantity on a linear dimension (check 2):
+      pitch  '16x 16' between two neighbouring walls -> the walls at c, c+16, ... c+16*16 are connected, but only
+             when all n+1 of them exist on the part (a stray '2x 10' does not connect planes that merely line up)
+      repeat '17x 10.8' on one groove, whose wall is in a pitch row of 17 -> the same offset at every row position,
+             again only when every one exists
+    returns the extra (c1, c2) links"""
+    have = sorted({round(p, 2) for p in positions})
+    exists = lambda q: any(abs(q - h) < 0.02 for h in have)
+    links, chains = [], []
+    for c1, c2, n, d in rows:
+        step = c2 - c1
+        if abs(step) < TOL:
+            continue
+        for start, sgn in ((c1, 1), (c2, -1), (c1, -1), (c2, 1)):
+            pts = [start + sgn * k * abs(step) for k in range(n + 1)]
+            if all(exists(q) for q in pts):
+                links += list(zip(pts, pts[1:]))
+                chains.append(pts)
+                notes.append("pattern row on %s: %dx %s from %s (all %d positions exist)" % (axis, n, _num(abs(step)), _num(start), n + 1))
+                break
+    for c1, c2, n, d in rows:
+        for pts in chains:
+            for a, b in ((c1, c2), (c2, c1)):
+                if any(abs(a - q) < 0.02 for q in pts) and len(pts) in (n, n + 1):
+                    off = b - a
+                    is_pitch = abs(abs(off) - abs(pts[1] - pts[0])) < TOL     # the pitch dimension itself
+                    if not is_pitch and all(exists(q + off) for q in pts[:n]):
+                        links += [(q, q + off) for q in pts[:n]]
+                        notes.append("pattern repeat on %s: %dx %s at every position of the row" % (axis, n, _num(abs(off))))
+                        break
+    return links
+
+
+def radius_places(S, items, N):
+    """check 3 per place (a WARNING for now, not counted as missing; user decision pending 2026-12-14): an inner
+    radius made by a sketch (not a FeatureManager fillet, those are check 4) needs a callout per place. Count the
+    places of each R and the places the callouts account for ('4x R5' = 4, 'R5' = 1); a general note covers all."""
+    fl = set()
+    for key in ("fillet_features", "chamfer_features"):
+        for f in S.get(key) or []:
+            for c in f.get("chains") or []:
+                fl |= set(c.get("faces") or [])
+    places = {}
+    for r in S.get("internal_radii") or []:
+        if set(r.get("faces") or []) & fl:
+            continue
+        places[round(r["r"], 3)] = places.get(round(r["r"], 3), 0) + 1
+    le, eq = _general_rules(items)
+    out = []
+    for r, n in sorted(places.items()):
+        if any(r <= x + 1e-9 for x in le["R"]) or any(abs(r - x) < TOL for x in eq["R"]):
+            continue
+        called = 0
+        for it in items:
+            if it["type"] == "dim" and ((it.get("dim_type") == 5 and abs(it.get("value", -1) - r) < TOL) or
+                                        (it.get("dim_type") == 6 and abs(it.get("value", -1) - 2 * r) < TOL)):
+                called += _quantities(it, N)[0]
+            elif it["type"] == "note" and it.get("entities") and re.search(
+                    r"R\s*%s(?![\d.])|Ø\s*%s(?![\d.])" % (re.escape(_num(r)), re.escape(_num(2 * r))), _text(it)):
+                first, every = _quantities(it, N)
+                called += max([first] + every)
+        if called < n:
+            out.append({"r": r, "places": n, "called": called,
+                        "hint": "one 'R%s' covers one place: give 'Nx R%s' or a general note, or check the places" % (_num(r), _num(r))})
+    return out
+
+
+class _Uses(dict):
+    """the waiver dict, remembering which keys a check looked up and found (unused waivers are reported)"""
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.used = set()
+
+    def __contains__(self, k):
+        hit = dict.__contains__(self, k)
+        if hit:
+            self.used.add(k)
+        return hit
+
+    def get(self, k, default=None):
+        if dict.__contains__(self, k):
+            self.used.add(k)
+        return dict.get(self, k, default)
+
+
 def check(S, I, waivers=(), prefs=None, records=None, planes=None):
     """records: build_records.json items (to read dims on view-sketch points); planes: {face: (n, p)} for old surveys"""
     prefs = prefs or {}
@@ -509,7 +654,8 @@ def check(S, I, waivers=(), prefs=None, records=None, planes=None):
     alltext = " ".join(str(it.get("text") if not isinstance(it.get("text"), dict) else " ".join(str(x or "") for x in it["text"].values()))
                        for it in I["items"])
     alltext = alltext.replace("<MOD-DIAM>", "Ø").replace("<MOD-DEG>", "°")
-    waived = {w["what"]: w.get("reason", "") for w in waivers}
+    no_reason = [w.get("what") for w in waivers if not str(w.get("reason") or "").strip()]
+    waived = _Uses({w["what"]: w.get("reason", "") for w in waivers if str(w.get("reason") or "").strip()})
     report = {"holes": [], "positions": {}, "radii": [], "fillets": [], "chamfers": [], "diameters": [], "waived": [], "notes": []}
     missing = 0
     per_view = pattern_views(I, N)
@@ -557,16 +703,40 @@ def check(S, I, waivers=(), prefs=None, records=None, planes=None):
                 problems.append("'%s' missing (thru hole)" % N.thru)
             if not g["thru"] and g.get("depth") and not N.has_depth(full, g["depth"]):
                 problems.append("depth %s%s missing" % (N.depth_word + " " if N.depth_word else "", _num(g["depth"])))
-            if g.get("cbore") and ("<HOLE-SPOT>" not in full or _num(g["cbore"][0]) not in full or _num(g["cbore"][1]) not in full):
-                problems.append("counterbore Ø%s ↧ %s missing" % (_num(g["cbore"][0]), _num(g["cbore"][1])))
-            if g.get("cbore_far") and "양면" not in full and "<HOLE-SPOT>" not in full:
-                problems.append("far-side counterbore not stated")
             pat = hs.get("pattern")
             pcd = N.pcd_values(plain) if pat else None
             if pcd is not None:
                 pcd_sets.add(si)
                 if not any(abs(x - pat["pcd"]) < 0.02 for x in pcd):
                     problems.append("P.C.D value Ø%s not in callout" % _num(round(pat["pcd"], 3)))
+                a = N.pcd_angle(plain)
+                if a is not None:
+                    if not pat.get("equal_pitch"):
+                        problems.append("holes are not equally spaced (angles %s): one P.C.D pitch %s° cannot locate them"
+                                        % (pat.get("angles"), _num(a)))
+                    elif pat.get("pitch") is not None and abs(a - pat["pitch"]) > 0.05:
+                        problems.append("P.C.D pitch %s° in callout, part has %s°" % (_num(a), _num(pat["pitch"])))
+        # counterbore / countersink lines may sit on any callout of the set (e.g. one per side)
+        fulls = [_text(c["d"]).replace("Ø", "<MOD-DIAM>") for c in mine]
+        spots = [ln for f in fulls for ln in _lines_with(f, "<HOLE-SPOT>")]
+        sinks = [ln for f in fulls for ln in _lines_with(f, "<HOLE-SINK>")]
+        if mine and g.get("cbore") and not any(_has_values(ln, *g["cbore"]) for ln in spots):
+            problems.append("counterbore Ø%s ↧ %s missing" % (_num(g["cbore"][0]), _num(g["cbore"][1])))
+        if mine and g.get("cbore_far"):
+            same = bool(g.get("cbore")) and all(abs(a - b) < TOL for a, b in zip(g["cbore"], g["cbore_far"]))
+            far = [ln for ln in spots if _has_values(ln, *g["cbore_far"])]
+            stated = (any("양면" in ln for ln in far) or len(far) >= 2) if same else bool(far)
+            if not stated:
+                problems.append("far-side counterbore Ø%s ↧ %s not stated%s" % (
+                    _num(g["cbore_far"][0]), _num(g["cbore_far"][1]), " ('(양면)' when both sides are the same)" if same else ""))
+        csk = g.get("csk") or []
+        if any(sum(1 for k in csk if k["side"] == sd) > 1 for sd in ("lo", "hi")):
+            report["notes"].append("%dx Ø%s: %d countersink entries from an old survey (before 2026-12-14); not checked, "
+                                   "run survey.py again" % (hs["count"], _num(g["dia"]), len(csk)))
+            csk = []
+        for k in csk if mine else []:
+            if not any(_has_values(ln, k["dia"], k["angle"]) for ln in sinks):
+                problems.append("countersink Ø%s X %s° (%s side) missing" % (_num(k["dia"]), _num(k["angle"]), k["side"]))
         tag = "%dx Ø%s %s" % (hs["count"], _num(g["dia"]), "관통" if g["thru"] else "DP %s" % _num(g["depth"]))
         if problems and tag in waived:
             report["waived"].append({"what": tag, "reason": waived[tag]})
@@ -577,6 +747,7 @@ def check(S, I, waivers=(), prefs=None, records=None, planes=None):
 
     # ---------------------------------------------------------------- 2. positions
     edges = {0: [], 1: [], 2: []}
+    rows = {0: [], 1: [], 2: []}
     for d in dims:
         if d.get("dim_type") in (5, 6, 3):                  # radial, diameter, angular: no linear link
             continue
@@ -603,6 +774,9 @@ def check(S, I, waivers=(), prefs=None, records=None, planes=None):
             report["notes"].append("dimension %s in %s not mapped to a model axis" % (_num(val), d["view"]))
         else:
             edges[best[1]].append((best[2], best[3]))
+            nq = N.count(_part(d["text"], 1)) if isinstance(d.get("text"), dict) else 1
+            if nq > 1:                                      # '16x 16' (pitch) / '17x 10.8' (each groove): a row
+                rows[best[1]].append((best[2], best[3], nq, d))
     for it in I["items"]:                                   # 'DP n' on a pocket / hole note: floor = edge level - n
         txt = it.get("text")
         txt = " ".join(str(x or "") for x in txt.values()) if isinstance(txt, dict) else str(txt or "")
@@ -654,6 +828,8 @@ def check(S, I, waivers=(), prefs=None, records=None, planes=None):
                     req[i].append((h["line"][i] if abs(ax[i]) < 1e-3 else 0,
                                    "Ø%s hole at %s" % (_num(hs["sig"]["dia"]), [round(x, 2) for x in h["entry"]])))
     for i in range(3):
+        edges[i] += pattern_rows(rows[i], [p for p, _ in req[i]], report["notes"], AXN[i])
+    for i in range(3):
         a = AXN[i]
         if not datums[i]:
             if req[i]:
@@ -704,12 +880,16 @@ def check(S, I, waivers=(), prefs=None, records=None, planes=None):
             ok = True
         report["radii"].append({"r": r, "faces": cnt, "ok": bool(ok)})
         missing += not ok
+    report["radii_warnings"] = radius_places(S, I["items"], N)
 
     # ---------------------------------------------------------------- 4. FeatureManager fillets / chamfers, per place
     for kind in ("fillet", "chamfer"):
         res = feature_places(S.get(kind + "_features", []), I["items"], kind, waived, views, N, per_view)
         report[kind + "s"] = res
         missing += sum(c["status"] == "missing" for f in res for c in f["places"])
+        exc = (res[0].get("excess") if res else None) or []
+        report.setdefault("count_excess", []).extend(dict(e, kind=kind) for e in exc)
+        missing += len(exc)
 
     # ---------------------------------------------------------------- 5. outer diameters
     for r in S["rounds"]:
@@ -734,6 +914,8 @@ def check(S, I, waivers=(), prefs=None, records=None, planes=None):
     if ob["unchecked"]:
         report["notes"].append("oblique faces %s not checked: survey.json has no plane point (run survey.py again)"
                                % ob["unchecked"][:8])
+    report["waivers"] = {"listed": len(waivers), "applied": len(waived.used), "no_reason": no_reason,
+                         "unused": sorted(set(waived) - waived.used)}
     report["missing_total"] = missing
     return report
 
@@ -764,6 +946,10 @@ def text_report(R):
                 L.append("        %-12s %-8s %-8s at %s%s" % (p["id"], p["status"].upper() if p["status"] == "missing" else p["status"],
                                                           p["side"], p["center"], "  <- " + str(p["by"]) if p["by"] else
                                                           "  (no callout attached to this place)"))
+    for e in R.get("count_excess") or []:
+        L.append("  [!!] %s callout %s says %dx, the part has %d such places (%s)" % (e["kind"], e["callout"], e["says"], e["places"], e["feature"]))
+    for w in R.get("radii_warnings") or []:
+        L.append("  [warn] R%s: %d places, callouts account for %d (%s)" % (_num(w["r"]), w["places"], w["called"], w["hint"]))
     for d in R["diameters"]:
         L.append("  [%s] Ø%s" % ("OK" if d["ok"] else "!!", _num(d["dia"])))
     for g in (R.get("oblique") or {}).get("groups", []):
@@ -773,9 +959,16 @@ def text_report(R):
             tag, ids, g["n"], g["area"], g["center"], ("  (" + ", ".join(g["features"]) + ")") if g["features"] else "",
             g["by"] if g["status"] == "defined" else
             ("NOT DEFINED: needs an angle dim on its edge, or 2 dims to points on it (edges / D.spoint virtual sharps); "
-             "%d dim(s) touch it now" % g["touching"]) if g["status"] == "missing" else ""))
+             "%d dim(s) touch it now%s" % (g["touching"], ("; angle note(s) %s state an angle this face does not have"
+                                                           % ", ".join(g["wrong_angle"])) if g.get("wrong_angle") else ""))
+            if g["status"] == "missing" else ""))
     for w in R["waived"]:
         L.append("  [waived] %s: %s" % (w["what"], w["reason"]))
+    ws = R.get("waivers") or {}
+    if ws.get("listed"):
+        L.append("  waivers.json: %d listed, %d applied%s%s" % (ws["listed"], ws["applied"],
+                 ("; NOT USED (remove them): " + ", ".join(ws["unused"][:10])) if ws.get("unused") else "",
+                 ("; IGNORED, no reason: " + ", ".join(ws["no_reason"][:10])) if ws.get("no_reason") else ""))
     for n in R["notes"]:
         L.append("  note: %s" % n)
     return "\n".join(L)

@@ -85,6 +85,7 @@ if STAGE == "views":
 | `D.datum_tag(v, edge_or_dim, "A", at)` | 데이텀 기호. 면 데이텀 = 모서리, 축 데이텀 = Ø 치수(`dim()` 반환값) |
 | `D.sk_begin(v)` → `k, ks`; `D.cline(k, p0, p1)`, `D.ccircle(v, k, ks, c, r)`, `D.carc3(k, a, b, mid)`, `D.spoint(k, p)`; `D.sk_end()` | 뷰 스케치: 중심선, P.C.D 원, 가상 꼭짓점. 이것들끼리 치수 가능(각도 = 중심선 2개). 필렛에 가린 경사면은 그 면의 연장선 위 두 점(가상 꼭짓점)을 `spoint`로 찍고 가로·세로 치수 2개를 주면 누락 검사 6번(경사면 윤곽)이 통과한다. 예: `P1 = D.spoint(k, (-32, 46, 50))`, `P2 = D.spoint(k, (5, 10, 50))`, `D.dim(F, P1, P2, at, "run 37", "h", 37)`, `D.dim(F, P1, P2, at2, "rise 36", "v", 36)` |
 | `D.centermarks(v, [circles])` | 중심 표시 |
+| `D.qty(n)` | 수량 접두어(설정 표기, `16x `). 직선 패턴의 피치 치수 `D.dim(v, e1, e2, at, "pitch 16", "h", 16, prefix=D.qty(16))` → `16x 16`, 홈 폭 `17x 10.8`. 누락 검사 2가 줄 전체를 잇는다(`references/callouts.md`) |
 | `D.hole_text(n, dia, ...)` / `D.pattern_text(n, pitch, name)` | `hole_call`·`pattern_note`가 쓰는 글자만 만든다(설정의 표기). `lnote`·`below=`에 넣을 때 |
 | `D.dim(..., expect=값)` | **모든 치수에 `expect`를 준다.** 없으면 로그에 `UNCHECKED`가 찍히고 finalize가 lookup failure로 센다 |
 

@@ -689,6 +689,11 @@ class Drawing:
     def _q(self, n):
         return self.prefs.get("qty_format", "{n}x ").replace("{n}", str(n)) if n > 1 else ""
 
+    def qty(self, n):
+        """the quantity prefix in the user's notation ('16x ' / '16-' ...), '' for 1: for a row's pitch dimension
+        D.dim(v, e1, e2, at, 'pitch 16', 'h', 16, prefix=D.qty(16)) -> '16x 16' (coverage check 2 reads it as a row)"""
+        return self._q(n)
+
     def _per(self, v, n):
         """the count to WRITE for n places in view v: in a view that shows one instance of an 'N x 등간격' pattern
         (pattern_note) and with count_per_instance on, n / N ('64' -> '4x R1'); otherwise n"""

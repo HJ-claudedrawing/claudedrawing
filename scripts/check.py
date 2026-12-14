@@ -201,7 +201,8 @@ def _lint_page(spans, segs, tinfo, blank):
         near_field = any(abs(cx - fx) < 12 and abs(cy - fy) < 4 for fx, fy in fields) or \
             bool(re.match(r"^\d+(\.\d+)?\s*:\s*\d+(\.\d+)?$", s["text"]))        # the scale written into the title block
         for b in blocked:
-            if _overlap(s["box"], b) > 0.5 and not near_field and not _inside(s["box"], b):
+            if _overlap(s["box"], b) > 0.5 and not near_field:     # also text wholly inside a box (checked on 30 real PDFs:
+                                                                   # only the scale, which near_field already allows)
                 issues.append({"kind": "text-on-template-box", "texts": [s["text"]], "box": s["box"]})
                 break
         if frame and not _inside(s["box"], [frame[0] - 0.5, frame[1] - 0.5, frame[2] + 0.5, frame[3] + 0.5]):

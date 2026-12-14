@@ -82,7 +82,7 @@ def _marked(it, regions):
 def compare(before, after, regions):
     B = {_key(i): i for i in before["items"] if i["type"] != "error"}
     A = {_key(i): i for i in after["items"] if i["type"] != "error"}
-    out = {"changed_inside": [], "changed_outside": [], "removed_inside": [], "removed_outside": [], "added": []}
+    out = {"changed_inside": [], "changed_outside": [], "removed_inside": [], "removed_outside": [], "added": [], "added_outside": []}
     for k, b in B.items():
         inside = _marked(b, regions)
         a = A.get(k)
@@ -93,8 +93,27 @@ def compare(before, after, regions):
             out["changed_inside" if inside else "changed_outside"].append({"item": k, "before": _sig(b), "after": _sig(a)})
     for k, a in A.items():
         if k not in B:
-            out["added"].append({"item": k, "box": a.get("box"), "text": a.get("text"), "value": a.get("value")})
+            rec = {"item": k, "box": a.get("box"), "text": a.get("text"), "value": a.get("value")}
+            out["added"].append(rec)
+            if not _near_mark(a, regions):                 # a new annotation far from every mark is a change outside them
+                out["added_outside"].append(rec)
     return out
+
+
+def _near_mark(it, regions, reach=25.0):
+    """inside a mark, or within `reach` mm of one on its sheet (a new dimension's text usually sits beside the mark)"""
+    b = it.get("box")
+    if not b:
+        return True                                        # no box: cannot tell, do not accuse
+    for r in regions:
+        if r.get("page", 0) != it.get("page", 0):
+            continue
+        q = r["box"]
+        dx = max(0.0, q[0] - b[2], b[0] - q[2])
+        dy = max(0.0, q[1] - b[3], b[1] - q[3])
+        if (dx * dx + dy * dy) ** 0.5 <= reach:
+            return True
+    return False
 
 
 def finish(job, keep_sw=False):
@@ -126,11 +145,11 @@ if __name__ == "__main__":
         import finalize
         job = jobmod.load_job(sys.argv[2])
         diff, rep = finish(job, keep_sw="--keep-sw" in sys.argv)
-        bad = diff["changed_outside"] + diff["removed_outside"]
+        bad = diff["changed_outside"] + diff["removed_outside"] + diff.get("added_outside", [])
         print(finalize.summary(rep))
         print("changed inside marks :", len(diff["changed_inside"]))
         print("removed inside marks :", len(diff["removed_inside"]))
-        print("added                :", len(diff["added"]))
+        print("added                :", len(diff["added"]), "(of which far from every mark: %d)" % len(diff.get("added_outside", [])))
         print("CHANGED OUTSIDE MARKS:", len(bad))
         for b in bad:
             print("   !!", b)

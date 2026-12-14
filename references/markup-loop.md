@@ -25,9 +25,8 @@
    - 추가(빠진 치수): 생성 함수. 새 주석은 표시 근처에 둔다.
    - 형상 변경 요청(R, 길이 값 자체)은 도면을 고치지 않고 "모델 수정 필요"로 보고한다.
    - 메모가 애매하면 사용자에게 묻는다.
-3. `python <work>/revise.py <work>`
-4. `python scripts/revise.py finish <work>` (SolidWorks를 계속 쓸 거면 `--keep-sw`)
+3~4. `python SKILL_DIR/scripts/cycle.py <work> --script revise.py [--keep-sw]` (수정 스크립트가 성공했을 때만 finish). 따로 돌리면 `python <work>/revise.py <work>` 다음 `python SKILL_DIR/scripts/revise.py finish <work>`
    - `finalize.py`가 하는 일(인쇄, 배치·누락·CNC 검사, 파트 해시)을 모두 하고 전후 비교를 더한다. `finalize.py`를 따로 돌리지 않는다.
-   - `CHANGED OUTSIDE MARKS: 0`을 확인한다(표시 밖은 그대로).
+   - `CHANGED OUTSIDE MARKS: 0`을 확인한다(표시 밖은 그대로). 모든 표시에서 25 mm 넘게 떨어진 곳에 새로 생긴 주석도 여기에 센다.
    - `changed inside`와 `added`가 의도와 맞는지 본다.
    - 요약(MISMATCH, 배치, 누락, CNC)을 보고한다.

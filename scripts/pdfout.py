@@ -209,6 +209,7 @@ def _print_pdf(sw, drawing, pdf, printer, extra_meta, keep_open=False):
     if pages != n:
         print("!! the PDF has %d pages for %d sheets" % (pages, n))
     c["pages"] = pages
+    c["sheets"] = n
     if n > 1:
         c["sheet_names"] = names
     c["paper"] = paper

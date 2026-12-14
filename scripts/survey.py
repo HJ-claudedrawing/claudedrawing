@@ -219,22 +219,27 @@ def hole_stacks(faces, cyls):
             rmin = min(c["r"] for c in g)
             end_lo = closed_at(lo, g[0]["r"]) if g[0]["r"] <= rmin + 1e-6 else None
             end_hi = closed_at(hi, g[-1]["r"]) if g[-1]["r"] <= rmin + 1e-6 else None
-            # countersinks: coaxial cones touching an end
+            # countersinks: a coaxial cone whose small ring IS the hole's mouth (radius of the end segment, at the end)
+            # and that opens outward, beyond the hole's span. Cones elsewhere on the same axis (a draft or chamfer on a
+            # round part, steps inside a bore) are not countersinks (33 false ones on one part, 2026-12-14 review).
             csk = []
             for cf in cones:
                 if abs(abs(np.dot(cf["ax"], ax)) - 1) > 1e-4 or not len(cf["tv"]):
                     continue
                 pts = cf["tv"] - p
                 rad = np.linalg.norm(pts - np.outer(pts @ ax, ax), axis=1)
-                if rad.max() > 3 * max(c["r"] for c in g) or rad.min() > max(c["r"] for c in g) + 0.05:
+                if rad.max() - rad.min() < 0.05 or rad.min() < 0.05:
+                    continue                                  # cosmetic 0.025 hole-wizard cones; drill points
+                if rad.max() > 3 * max(c["r"] for c in g):
                     continue
-                if rad.max() - rad.min() < 0.05:
-                    continue                                  # cosmetic 0.025 hole-wizard cones
                 hh = pts @ ax
-                side = "lo" if abs(hh.min() - lo) < abs(hh.max() - hi) else "hi"
-                if rad.min() < 0.05:
-                    continue                                  # drill point
-                csk.append({"side": side, "dia": round(2 * rad.max(), 3), "angle": round(2 * cf["half_angle"], 2)})
+                h_small, h_big = float(hh[np.argmin(rad)]), float(hh[np.argmax(rad)])
+                for side, end, r_end, out in (("lo", lo, g[0]["r"], -1), ("hi", hi, g[-1]["r"], 1)):
+                    if abs(rad.min() - r_end) < 0.05 and abs(h_small - end) < 0.1 and (h_big - end) * out > 0.02:
+                        c = {"side": side, "dia": round(float(2 * rad.max()), 3), "angle": round(float(2 * cf["half_angle"]), 2)}
+                        if c not in csk:
+                            csk.append(c)
+                        break
             stacks.append({"ax": ax, "line": p, "lo": lo, "hi": hi, "length": round(hi - lo, 4), "profile": prof,
                            "closed": {"lo": end_lo, "hi": end_hi}, "csk": csk})
     return stacks

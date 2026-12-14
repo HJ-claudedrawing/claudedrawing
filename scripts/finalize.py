@@ -67,6 +67,10 @@ def run(job, keep_sw=False, boxes=False):
     json.dump(inv, open(os.path.join(job["work"], "inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     issues, _ = check.lint(job["pdf"])
     check.attach_sources(issues, recs)
+    want = rep["calibration"].get("sheets") or 1
+    if rep["calibration"].get("pages", want) != want:     # a missing sheet must not pass as a clean drawing
+        issues.append({"kind": "pdf-pages", "texts": ["the PDF has %d pages for %d sheets: print again" % (rep["calibration"]["pages"], want)],
+                       "box": [0.0, 0.0, 0.0, 0.0], "page": 0})
     rep["layout_issues"] = issues
     if issues:
         check.picture(job["pdf"], issues, os.path.join(job["work"], "issues.png"))
@@ -118,6 +122,13 @@ def summary(rep):
     import coverage
     if cov["missing_total"]:
         L.append(coverage.text_report(cov))
+    for w in cov.get("radii_warnings") or []:                 # shown even at 0 missing: warnings, not failures
+        L.append("   warn: R%s has %d sketch places, callouts account for %d (%s)" % (coverage._num(w["r"]), w["places"], w["called"], w["hint"]))
+    ws = cov.get("waivers") or {}
+    if ws.get("listed"):
+        L.append("   waivers.json: %d listed, %d applied%s%s" % (ws["listed"], ws["applied"],
+                 ("; NOT USED (remove): " + ", ".join(ws["unused"][:8])) if ws.get("unused") else "",
+                 ("; IGNORED (no reason): " + ", ".join(ws["no_reason"][:8])) if ws.get("no_reason") else ""))
     off = "  [CNC check OFF in settings (cnc_check): only model / MDL checked]" if rep["cnc"].get("cnc_off") else ""
     L.append("CNC / model (MDL) issues: %d (red circles on the PDF: %d)%s" % (len(rep["cnc"]["issues"]), len(rep["cnc"]["marks"]), off))
     groups = {}

@@ -225,7 +225,8 @@ check("revise finish also ran finalize (report, CNC marks, coverage)",
       and pdfout_meta(bracket_pdf).get("template") and pdfout_meta(rep2["pdf"]).get("template") == pdfout_meta(bracket_pdf).get("template"),
       "marks %d, missing %d, template %s" % (len(rep2["cnc"]["marks"]), rep2["coverage"]["missing_total"], pdfout_meta(rep2["pdf"]).get("template")))
 check("v2: marked callout changed", len(diff["changed_inside"]) >= 1)
-check("v2: nothing outside the mark changed", not diff["changed_outside"] and not diff["removed_outside"], str(diff["changed_outside"])[:200])
+check("v2: nothing outside the mark changed", not diff["changed_outside"] and not diff["removed_outside"] and not diff.get("added_outside"),
+      str(diff["changed_outside"] + diff.get("added_outside", []))[:200])
 
 # ---- the same kind of mark, flattened by Edge / Chrome 'save'
 flat = os.path.join(TMP, "smoke_flat.pdf")
