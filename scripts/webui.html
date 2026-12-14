@@ -329,7 +329,7 @@ td.detail{padding:0 14px 16px;background:var(--line2)}
     <section class="tab" id="tab-settings">
       <h1>설정</h1>
       <p class="lead">바꾼 값은 <code>preferences.md</code>에 저장되고 다음 도면부터 적용됩니다. 저장할 때마다 이전 파일을 백업하므로 <b>공유·백업</b>에서 되돌릴 수 있습니다.</p>
-      <div class="model-req" role="note"><b>AI 모델</b><span>최소: <b>Opus 5.5 high</b></span><span>권장: <b>Opus 5.5 xhigh 이상</b></span><span>Claude Code에서 <code>/model</code>, <code>/effort</code>로 고릅니다.</span><span>GPT(Codex)로 그릴 때도 effort는 <b>xhigh 이상</b>을 권장합니다.</span></div>
+      <div class="model-req" role="note"><b>AI 모델</b><span>최소: <b>Opus 5.5 high</b></span><span>권장: <b>Opus 5.5 xhigh 이상</b></span><span>Claude Code에서 <code>/model</code>, <code>/effort</code>로 고릅니다.</span><span>GPT(Codex)로 그릴 때는 effort <b>extra high</b>를 권장합니다.</span></div>
       <div class="card">
         <div class="card-h"><h2>치수 방식</h2><p>위치 치수를 어떻게 넣을지 고릅니다</p></div>
         <div class="card-b"><div class="styles" id="styles"></div></div>
@@ -766,12 +766,13 @@ function renderBackups(){
 const ST = {queued:["대기 중",""], running:["그리는 중","warn"], done:["완료","ok"], questions:["질문 있음","warn"], stopped:["중지됨","bad"],
   limit:["한도 도달","bad"], failed:["실패","bad"], nodraw:["도면 없이 끝남","bad"], interrupted:["중단됨","bad"], cancelled:["취소됨",""]};
 const STEP_ORDER = ["시작","스킬 읽기","조사","빌드","검사","정리"];
-let AG = null, WS = null, RUNS = null, OPEN = null, DETAIL = {}, PARTS = [], EFFORT = null, drawLoaded = false, loginPoll = null, loginWho = null;
+let AG = null, WS = null, RUNS = null, OPEN = null, DETAIL = {}, PARTS = [], EFFORT = {}, drawLoaded = false, loginPoll = null, loginWho = null;
 let AGENT = null;                                            // the AI the next drawing uses: "claude" | "gpt"
 const MODEL = {};                                            // picked model per AI
 const AGN = {claude:"Claude", gpt:"GPT"};
 const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
-const runAI = r => (AGN[r.agent] || "Claude") + " · " + (r.model_label || r.model || "") + " · " + r.effort;
+const effL = (agent, e) => agent === "gpt" && e === "xhigh" ? "extra high" : e;
+const runAI = r => (AGN[r.agent] || "Claude") + " · " + (r.model_label || r.model || "") + " · " + effL(r.agent, r.effort);
 const fmtDur = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
   return (h ? h + "시간 " : "") + (h || m ? m + "분 " : "") + String(x).padStart(h || m ? 2 : 1, "0") + "초"; };
 const fmtK = n => n == null ? "—" : n >= 1e6 ? (n/1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n/1e3) + "k" : String(n);
@@ -884,7 +885,8 @@ function renderNew(){
   const ready = on(AGENT) && WS.path;
   const models = info.models;
   const efforts = info.efforts;
-  EFFORT = EFFORT || info.default.effort || "xhigh";
+  if (!efforts.includes(EFFORT[AGENT])) EFFORT[AGENT] = efforts.includes(info.default.effort) ? info.default.effort : efforts[efforts.length - 1];
+  const elab = info.effort_labels || {};
   if (!models.some(m => m.id === MODEL[AGENT])) MODEL[AGENT] = (info.default.model || models[0].id);
   const pickAI = el("div", {class:"seg", role:"group", "aria-label":"AI"}, ["claude", "gpt"].map(w => el("button", {type:"button", "data-agent": w,
     class: w === AGENT ? "on" : "", onclick: () => { AGENT = w; renderNew(); }}, AGN[w] + (AG[w] && AG[w].installed && !AG[w].logged_in ? " (로그인 필요)" : AG[w] && !AG[w].installed ? " (설치 필요)" : ""))));
@@ -898,14 +900,14 @@ function renderNew(){
   const browse = el("button", {class:"btn", type:"button", onclick: async () => {
     try { const r = await api("pick", {kind:"part"}); for (const p of r.paths || []) if (!PARTS.includes(p)) PARTS.push(p); renderNew(); } catch(e){ toast(e.message, "bad"); } }}, "찾아보기");
   const model = el("select", {id:"runModel", "aria-label":"모델", onchange: e => MODEL[AGENT] = e.target.value}, models.map(m => el("option", {value:m.id, selected: m.id === MODEL[AGENT]}, m.label)));
-  const seg = el("div", {class:"seg"}, efforts.map(x => el("button", {type:"button", class: x === EFFORT ? "on" : "", onclick: () => { EFFORT = x; renderNew(); }}, x)));
+  const seg = el("div", {class:"seg"}, efforts.map(x => el("button", {type:"button", "data-effort": x, class: x === EFFORT[AGENT] ? "on" : "", onclick: () => { EFFORT[AGENT] = x; renderNew(); }}, elab[x] || x)));
   const note = el("textarea", {id:"runNote", placeholder:"예: A2 시트로 / 탭 깊이 M6 ↧ 12 / 단면 A-A는 x 0에서", maxlength:"2000"});
   if (window._note) note.value = window._note; note.addEventListener("input", () => window._note = note.value);
   const pl = AG[AGENT] && AG[AGENT].plan ? cap(AG[AGENT].plan) : "";
   const plan = AGENT === "gpt" ? "ChatGPT" + (pl ? " " + pl : "") : pl || "Claude";
   const go = el("button", {class:"btn primary", type:"button", disabled: !ready || !PARTS.length, onclick: async () => {
     go.disabled = true;
-    try { const r = await api("runs/new", {parts: PARTS, agent: AGENT, model: model.value, effort: EFFORT, note: note.value});
+    try { const r = await api("runs/new", {parts: PARTS, agent: AGENT, model: model.value, effort: EFFORT[AGENT], note: note.value});
       toast(r.ids.length > 1 ? r.ids.length + "개를 대기열에 넣었습니다." : (busy ? "대기열에 넣었습니다." : "시작합니다."));
       PARTS = []; window._note = ""; await refreshRuns(); renderNew();
     } catch(e){ toast(e.message, "bad"); go.disabled = false; } }},
@@ -915,7 +917,7 @@ function renderNew(){
     el("div", {class:"formgrid"},
       el("label", {}, "AI"), el("div", {}, pickAI, AGENT === "gpt" ? el("div", {class:"hint"}, "Codex CLI로 그립니다. Claude와 같은 작업 폴더·안전장치·질문 방식을 씁니다.") : null),
       el("label", {for:"runModel"}, "모델"), el("div", {}, model),
-      el("label", {}, "effort"), el("div", {}, seg, el("div", {class:"hint"}, "최소 high, 권장 xhigh 이상. 높을수록 꼼꼼하고 오래 걸립니다.")),
+      el("label", {}, "effort"), el("div", {}, seg, el("div", {class:"hint"}, AGENT === "gpt" ? "GPT(Codex) 단계: medium, high, extra high. 권장 extra high. 높을수록 꼼꼼하고 오래 걸립니다." : "최소 high, 권장 xhigh 이상. 높을수록 꼼꼼하고 오래 걸립니다.")),
       el("label", {for:"runNote"}, "추가 지시"), el("div", {}, note, el("div", {class:"hint"}, "선택. 그리기 전에 AI에게 함께 전달합니다."))),
     el("div", {class:"notice"}, el("b", {}, "시작 전에 "), "한 장에 보통 10~30분 걸립니다. 로그인한 ", el("b", {}, plan + " 플랜"),
       "의 사용량을 씁니다. 한도에 걸리면 멈추고, 한도가 풀린 뒤 '이어서 하기'로 계속할 수 있습니다. 그리는 동안 SolidWorks가 하나 더 (최소화된 채) 뜹니다. 지금 열려 있는 SolidWorks와 파트 파일은 건드리지 않습니다."),
@@ -981,7 +983,7 @@ async function renderRuns(){
       d && d.checks ? el("pre", {class:"checks", "data-keep": "chk-" + cur.id}, d.checks) : null,
       d ? renderLog(d.activity, "curlog-" + cur.id) : null,
       queued.length ? el("div", {class:"queue"}, el("div", {class:"gate"}, "대기열 " + queued.length + "개 (위에서부터 차례로)"),
-        queued.map(q => el("div", {class:"qrow"}, el("b", {}, q.part_stem), el("span", {class:"meta"}, (AGN[q.agent] || "Claude") + " · " + q.effort + (q.kind !== "draw" ? " · " + (q.kind === "answer" ? "답 반영" : "이어서") : "")),
+        queued.map(q => el("div", {class:"qrow"}, el("b", {}, q.part_stem), el("span", {class:"meta"}, (AGN[q.agent] || "Claude") + " · " + effL(q.agent, q.effort) + (q.kind !== "draw" ? " · " + (q.kind === "answer" ? "답 반영" : "이어서") : "")),
           el("button", {class:"btn sm", type:"button", onclick: async () => { try { await api("runs/stop", {id:q.id}); refreshRuns(); } catch(e){ toast(e.message, "bad"); } }}, "빼기")))) : null));
   }
   const hist = runs.filter(r => r.status !== "running" && r.status !== "queued");
@@ -1002,7 +1004,7 @@ async function renderRuns(){
     if (j && (j.has_pdf || j.has_drawing)) acts.push(el("button", {class:"btn sm", type:"button", onclick: () => api("open", {id:j.id, what:"folder"}).catch(e => toast(e.message, "bad"))}, "폴더"));
     acts.push(el("button", {class:"btn sm", type:"button", onclick: () => toggleDetail(r.id)}, OPEN === r.id ? "닫기" : "자세히"));
     rows.push(el("tr", {class: OPEN === r.id ? "open" : ""},
-      el("td", {class:"part"}, el("b", {}, r.part_stem), el("small", {}, new Date(r.created*1000).toLocaleString("ko-KR", {dateStyle:"medium", timeStyle:"short"}) + " · " + (AGN[r.agent] || "Claude") + " · " + r.effort + (r.kind !== "draw" ? " · " + (r.kind === "answer" ? "답 반영" : "이어서") : ""))),
+      el("td", {class:"part"}, el("b", {}, r.part_stem), el("small", {}, new Date(r.created*1000).toLocaleString("ko-KR", {dateStyle:"medium", timeStyle:"short"}) + " · " + (AGN[r.agent] || "Claude") + " · " + effL(r.agent, r.effort) + (r.kind !== "draw" ? " · " + (r.kind === "answer" ? "답 반영" : "이어서") : ""))),
       el("td", {}, el("div", {class:"pills"}, statusPill(r), j ? el("span", {class:"vbadge"}, "v" + j.version) : null, j ? pills(j) : null)),
       el("td", {class:"hide-s"}, dur, el("small", {style:"display:block;color:var(--faint);font-size:12px"}, u.output_tokens != null ? "출력 " + fmtK(u.output_tokens) + " · 입력 " + fmtK((u.input_tokens||0) + (u.cache_read_input_tokens||0) + (u.cache_creation_input_tokens||0)) : "")),
       el("td", {}, el("div", {class:"acts", style:"flex-wrap:wrap"}, acts))));

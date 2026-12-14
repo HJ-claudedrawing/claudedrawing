@@ -158,6 +158,10 @@
     ok("gpt: logged in", q('#agents [data-agent="gpt"]') && q('#agents [data-agent="gpt"]').textContent.includes("ChatGPT"), q("#agents").textContent);
     q('#newBox .seg button[data-agent="gpt"]').click();
     ok("gpt: model list", [...q("#runModel").options].map(o => o.textContent).join() === "GPT-Test", [...q("#runModel").options].map(o => o.textContent).join());
+    ok("gpt: effort medium/high/extra high, extra high picked", [...q("#newBox").querySelectorAll("button[data-effort]")].map(b => b.textContent + (b.classList.contains("on") ? "*" : "")).join() === "medium,high,extra high*", [...q("#newBox").querySelectorAll("button[data-effort]")].map(b => b.textContent + (b.classList.contains("on") ? "*" : "")).join());
+    q('#newBox .seg button[data-agent="claude"]').click();
+    ok("claude: effort high/xhigh/max", [...q("#newBox").querySelectorAll("button[data-effort]")].map(b => b.textContent + (b.classList.contains("on") ? "*" : "")).join() === "high,xhigh*,max", [...q("#newBox").querySelectorAll("button[data-effort]")].map(b => b.textContent + (b.classList.contains("on") ? "*" : "")).join());
+    q('#newBox .seg button[data-agent="gpt"]').click();
     PARTS = [home + "\\parts\\Fake_Part.SLDPRT"]; renderNew();
     [...q("#newBox").querySelectorAll("button.primary")].find(b => b.textContent.includes("그리기 시작")).click();
     let g1 = null;

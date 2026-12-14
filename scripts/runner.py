@@ -37,7 +37,9 @@ SKILL = jobmod.SKILL
 HOME = os.path.expanduser("~")
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 MODELS = [{"id": "claude-opus-5-5", "label": "Opus 5.5"}]
-EFFORTS = ["high", "xhigh", "max"]
+EFFORTS = ["high", "xhigh", "max"]             # Claude Code --effort
+GPT_EFFORTS = ["medium", "high", "xhigh"]      # Codex model_reasoning_effort (the Codex app calls xhigh "Extra high")
+EFFORT_LABELS = {"gpt": {"xhigh": "extra high"}}
 DEFAULT = {"model": "claude-opus-5-5", "effort": "xhigh"}
 GPT_FALLBACK = [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol"}]
 AGENT_NAMES = {"claude": "Claude", "gpt": "GPT"}
@@ -227,7 +229,7 @@ def gpt_models():
             ms = j.get("models", []) if isinstance(j, dict) else j
             for m in ms:
                 levels = [x.get("effort") if isinstance(x, dict) else x for x in (m.get("supported_reasoning_levels") or [])]
-                if m.get("visibility", "list") == "list" and m.get("slug") and all(e in levels for e in EFFORTS):
+                if m.get("visibility", "list") == "list" and m.get("slug") and all(e in levels for e in GPT_EFFORTS):
                     out_list.append({"id": m["slug"], "label": m.get("display_name") or m["slug"]})
         except (ValueError, AttributeError, TypeError):
             pass
@@ -239,7 +241,12 @@ def agents_info():
     """what the page offers per AI: models, efforts, default"""
     g = gpt_models()
     return {"claude": {"label": "Claude", "models": MODELS, "efforts": EFFORTS, "default": DEFAULT},
-            "gpt": {"label": "GPT", "models": g, "efforts": EFFORTS, "default": {"model": g[0]["id"], "effort": "xhigh"}}}
+            "gpt": {"label": "GPT", "models": g, "efforts": GPT_EFFORTS, "effort_labels": EFFORT_LABELS["gpt"],
+                    "default": {"model": g[0]["id"], "effort": "xhigh"}}}
+
+
+def effort_label(agent, effort):
+    return EFFORT_LABELS.get(agent or "claude", {}).get(effort, effort)
 
 
 def agent_status(agent, force=False):
@@ -712,6 +719,8 @@ class Runner:
         effort = effort or info["default"]["effort"]
         if model not in [m["id"] for m in info["models"]]:
             raise ValueError("모델: %s" % model)
+        if effort not in info["efforts"] and parent and agent == "gpt" and effort == "max":
+            effort = "xhigh"                # a run started before GPT had its own effort list
         if effort not in info["efforts"]:
             raise ValueError("effort: %s" % effort)
         note = str(note or "").strip()[:2000]
@@ -860,7 +869,7 @@ class Runner:
             pass
         run["pid"] = p.pid
         self.proc, self.cur, self.stopping = p, run, False
-        self._act("info", "시작: %s · %s · %s" % (AGENT_NAMES[agent], model_label(agent, run["model"]), run["effort"]))
+        self._act("info", "시작: %s · %s · %s" % (AGENT_NAMES[agent], model_label(agent, run["model"]), effort_label(agent, run["effort"])))
         self.save(run)
         threading.Thread(target=self._stderr, args=(p, run), daemon=True).start()
         threading.Thread(target=self._reader, args=(p, run), daemon=True).start()
