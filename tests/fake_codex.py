@@ -112,7 +112,7 @@ def main():
                 "plan_type": "pro", "rate_limit_reached_type": None}}}) + "\n")
     if "NODRAW" not in prompt:
         make_job(prompt, sid)
-    if "답했다" not in prompt and "NODRAW" not in prompt:
+    if "답했다" not in prompt and "NODRAW" not in prompt and "NOCHECK" not in prompt:
         json.dump({"questions": [{"id": "Q1", "topic": "도번", "text": "도번을 무엇으로 할까요?", "options": ["비워 둔다"]}]},
                   open(os.path.join(run_dir, "questions.json"), "w", encoding="utf-8"), ensure_ascii=False)
     out({"type": "item.completed", "item": {"id": "item_99", "type": "agent_message", "text": "도면 완료 (가짜 GPT 실행). 검사 0/0/0."}})

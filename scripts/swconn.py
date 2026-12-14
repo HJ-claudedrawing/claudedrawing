@@ -445,7 +445,10 @@ def get_sw(launch_timeout=300):
     si = subprocess.STARTUPINFO()
     si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     si.wShowWindow = 7                        # SW_SHOWMINNOACTIVE
-    proc = subprocess.Popen([exe], startupinfo=si)
+    try:                                      # out of the settings page's job object (runner.KillJob): when that page dies,
+        proc = subprocess.Popen([exe], startupinfo=si, creationflags=0x01000000)   # the agent goes with it, but my
+    except OSError:                           # SolidWorks is closed the normal way (toggle 10 restored) by recover()
+        proc = subprocess.Popen([exe], startupinfo=si)        # a job that forbids breakaway (some terminals): as before
     pid = proc.pid
     print("[claudedrawing] started a separate SolidWorks (PID %d); not touching %s" % (pid, foreign or "none"), flush=True)
     _dismiss_journal_dialog(pid, launch_timeout + 120)

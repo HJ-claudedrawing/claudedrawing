@@ -191,6 +191,16 @@
     ok("no drawing is not 'done'", g4 && g4.status === "nodraw", JSON.stringify(g4));
     await refreshRuns();
     ok("no drawing shown with its pill", [...q("#histBox").querySelectorAll(".pill")].some(p => p.textContent.includes("도면 없이")));
+    // the agent says it is done, but the drawing was never checked (no report.json): not 'done'
+    await api("runs/new", {parts: [home + "\\parts\\Fake_Part.SLDPRT"], agent: "claude", note: "NOCHECK"});
+    let g5 = null;
+    await until(async () => { g5 = (await api("runs")).runs.find(r => r.note === "NOCHECK"); return g5 && !["queued", "running"].includes(g5.status); }, 40000);
+    ok("unchecked drawing is not 'done'", g5 && g5.status === "issues" && String(g5.error).includes("검사"), JSON.stringify(g5));
+    const d5 = await api("run?id=" + encodeURIComponent(g5.id));
+    ok("run detail has step timing", Array.isArray(d5.timing) && d5.timing.length > 0 && d5.timing.every(t => t.sec >= 0), JSON.stringify(d5.timing));
+    await refreshRuns();
+    ok("unchecked shown with its pill and can be continued", [...q("#histBox").querySelectorAll(".pill")].some(p => p.textContent.includes("검사 미통과"))
+       && [...q("#histBox").querySelectorAll("button")].some(b => b.textContent.includes("이어서")));
     // profile dialog
     q("#profileBtn").click();
     q("#pName").value = "시험 사용자"; q("#pDept").value = "시험팀";

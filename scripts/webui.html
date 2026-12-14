@@ -764,7 +764,7 @@ function renderBackups(){
 
 /* ------------------------------------------------------------------ draw tab */
 const ST = {queued:["대기 중",""], running:["그리는 중","warn"], done:["완료","ok"], questions:["질문 있음","warn"], stopped:["중지됨","bad"],
-  limit:["한도 도달","bad"], failed:["실패","bad"], nodraw:["도면 없이 끝남","bad"], interrupted:["중단됨","bad"], cancelled:["취소됨",""]};
+  limit:["한도 도달","bad"], failed:["실패","bad"], nodraw:["도면 없이 끝남","bad"], issues:["검사 미통과","bad"], interrupted:["중단됨","bad"], cancelled:["취소됨",""]};
 const STEP_ORDER = ["시작","스킬 읽기","조사","빌드","검사","정리"];
 let AG = null, WS = null, RUNS = null, OPEN = null, DETAIL = {}, PARTS = [], EFFORT = {}, drawLoaded = false, loginPoll = null, loginWho = null;
 let AGENT = null;                                            // the AI the next drawing uses: "claude" | "gpt"
@@ -998,7 +998,7 @@ async function renderRuns(){
     const u = r.usage || {};
     const acts = [];
     if (r.status === "questions" && !r.answered_by) acts.push(el("button", {class:"btn primary sm", type:"button", onclick: () => toggleDetail(r.id)}, "질문 " + r.questions + "개 답하기"));
-    if (["stopped","limit","failed","interrupted","nodraw"].includes(r.status) && !r.continued_by)
+    if (["stopped","limit","failed","interrupted","nodraw","issues"].includes(r.status) && !r.continued_by)
       acts.push(el("button", {class:"btn sm", type:"button", onclick: async () => { try { await api("runs/continue", {id:r.id}); toast("이어서 하기를 대기열에 넣었습니다."); refreshRuns(); } catch(e){ toast(e.message, "bad"); } }}, "이어서 하기"));
     if (j && j.has_pdf) acts.push(el("button", {class:"btn sm", type:"button", onclick: () => api("open", {id:j.id, what:"pdf"}).catch(e => toast(e.message, "bad"))}, "PDF"));
     if (j && (j.has_pdf || j.has_drawing)) acts.push(el("button", {class:"btn sm", type:"button", onclick: () => api("open", {id:j.id, what:"folder"}).catch(e => toast(e.message, "bad"))}, "폴더"));
@@ -1021,6 +1021,10 @@ function detailView(d){
   if (d.status === "questions" && !d.answered_by && d.questions_list.length) parts.push(questionForm(d));
   if (d.result_text) parts.push(el("pre", {class:"result", "data-keep": "res-" + d.id}, d.result_text));
   parts.push(el("div", {class:"gate"}, "AI: " + runAI(d)));
+  if (d.check) parts.push(el("div", {class: d.check.ok ? "gate" : "gate bad-txt"}, d.check.ok ? "마지막 도면: 검사 통과 (0 / 0 / 0)" :
+    "마지막 도면이 끝나지 않음: " + d.check.why.join(", ")));
+  if (d.timing && d.timing.length) parts.push(el("div", {class:"gate"}, "단계별 시간: " + d.timing.map(t =>
+    t.s + " " + Math.floor(t.sec / 60) + ":" + String(Math.round(t.sec % 60)).padStart(2, "0") + (t.n > 1 ? " (" + t.n + "회)" : "")).join(" · ")));
   if (d.cost != null) parts.push(el("div", {class:"gate"}, "API 요금으로 환산하면 약 $" + Number(d.cost).toFixed(2) + " (구독 플랜은 따로 청구되지 않고 한도에서 빠집니다) · 대화 " + (d.turns || "—") + "턴"));
   const u = usageMeter(d.rate); if (u) parts.push(u);
   if (d.answers && d.answers.length) parts.push(el("div", {class:"gate"}, "보낸 답: " + d.answers.map(a => a.id + " " + a.answer).join(" / ")));

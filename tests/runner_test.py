@@ -88,6 +88,40 @@ def main():
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
+    # the agent dies with the settings-page process; a child that breaks away (my SolidWorks) survives it
+    if os.name == "nt":
+        import subprocess as sp
+        import time as tm
+        helper = ("import sys, subprocess, time\nsys.path.insert(0, %r)\nimport runner\nj = runner.KillJob()\n"
+                  "agent = subprocess.Popen([sys.executable, '-c', 'import subprocess, sys, time; "
+                  "s = subprocess.Popen([sys.executable, \\'-c\\', \\'import time; time.sleep(60)\\'], creationflags=0x01000000, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+                  "print(s.pid, flush=True); time.sleep(60)'], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                  "print(j.add(agent), agent.pid, agent.stdout.readline().decode().strip(), flush=True)\n" % os.path.join(os.path.dirname(HERE), "scripts"))
+        r = sp.run([sys.executable, "-c", helper], capture_output=True, text=True, timeout=60)
+        parts = (r.stdout or "").split()
+        tm.sleep(1.5)
+        if len(parts) == 3:
+            added, agent_pid, sw_pid = parts[0] == "True", int(parts[1]), int(parts[2])
+            ok("job: agent assigned to the kill-on-close job", added, r.stdout + r.stderr)
+            ok("job: page process gone -> agent gone", not runner.alive(agent_pid))
+            ok("job: a breakaway child (SolidWorks) survives", runner.alive(sw_pid))
+            runner.kill(sw_pid)
+        else:
+            ok("job: helper ran", False, (r.stdout or "") + (r.stderr or ""))
+
+    # a run is finished only when its newest drawing exists and was checked clean after the last save
+    good = {"has_drawing": True, "has_pdf": True, "checked": True, "drawing_mtime": 100.0, "report_mtime": 110.0,
+            "stale": None, "mismatch": 0, "layout": 0, "missing": 0, "untouched": True}
+    ok("verdict: checked clean after the save -> finished", runner.job_verdict(good) == [])
+    ok("verdict: no report -> not finished", "검사(finalize) 안 함" in runner.job_verdict(dict(good, checked=False)))
+    ok("verdict: saved again after the check -> not finished", any("마지막 저장 뒤" in w for w in runner.job_verdict(dict(good, drawing_mtime=200.0))))
+    ok("verdict: stale build / layout left -> named", len(runner.job_verdict(dict(good, stale="x", layout=2))) == 2)
+    ok("verdict: no PDF -> not finished", "PDF 없음" in runner.job_verdict(dict(good, has_pdf=False)))
+    tm_ = runner.step_timing({"steps": [{"t": 0, "s": "시작"}, {"t": 5, "s": "조사"}, {"t": 30, "s": "빌드"}, {"t": 90, "s": "검사"},
+                                         {"t": 100, "s": "빌드"}, {"t": 130, "s": "검사"}, {"t": 140, "s": "완료"}], "ended": 140})
+    ok("timing: per step, rounds counted", [(t["s"], t["sec"], t["n"]) for t in tm_] ==
+       [("시작", 5.0, 1), ("조사", 25.0, 1), ("빌드", 90.0, 2), ("검사", 20.0, 2)], tm_)
+
     # each agent is pointed at its own guide only, and both guides exist
     for agent, mine, other in (("claude", "agent-claude.md", "agent-codex.md"), ("gpt", "agent-codex.md", "agent-claude.md")):
         pr = runner.prompt_draw({"part": "C:/x/p.SLDPRT", "dir": "C:/w/runs/r", "agent": agent}, "C:/w")

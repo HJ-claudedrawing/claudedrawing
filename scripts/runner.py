@@ -649,13 +649,65 @@ def prompt_answer(run, parent, ws):
 def prompt_continue(run, parent, ws):
     why = {"stopped": "사용자가 중지했다", "limit": "사용량 한도에 걸렸다", "failed": "오류로 끝났다",
            "interrupted": "설정 화면이 닫혀 중단됐다",
-           "nodraw": "도면을 만들지 않고 끝났다"}.get(parent.get("status"), "중간에 멈췄다")
+           "nodraw": "도면을 만들지 않고 끝났다",
+           "issues": "검사가 0 / 0 / 0이 되기 전에 끝났다(%s)" % ", ".join((parent.get("check") or {}).get("why") or [])}.get(
+        parent.get("status"), "중간에 멈췄다")
     return "\n".join([
         "이전 실행이 끝나기 전에 멈췄다(%s). 이어서 끝까지 그려라." % why,
         "먼저 지금 상태를 확인한다: 마지막 job 폴더와 그 report.json, 이미 만든 SLDDRW/PDF. 내 SolidWorks는 닫혀 있다(get_sw가 새로 띄운다).",
         "질문 파일: %s (이전 실행의 질문 파일 %s 에 적은 것이 있으면 옮겨 적는다)." % (
             _rel(os.path.join(run["dir"], "questions.json")), _rel(os.path.join(parent["dir"], "questions.json"))),
         "작업 폴더: %s. SKILL.md 6절 규칙 그대로. 끝나면 내 SolidWorks를 닫고 짧게 보고한다." % _rel(ws)])
+
+
+# ----------------------------------------------------------------------------- the agent dies with this process
+class KillJob:
+    """A Windows job object that ends the agent's whole process tree when this settings-page process ends in any way.
+    Closing the page's console window ran no clean-up: an agent once kept drawing headless for 8 more minutes and its
+    SolidWorks stayed for two days (2026-12-09). My SolidWorks breaks away from the job (swconn) and is closed the
+    normal way by shutdown() / recover(), so toggle 10 is restored."""
+
+    def __init__(self):
+        self.h = None
+        if os.name != "nt":
+            return
+        import ctypes
+        from ctypes import wintypes
+
+        class BASIC(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+        class IO(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in ("r", "w", "o", "rb", "wb", "ob")]
+
+        class EXT(ctypes.Structure):
+            _fields_ = [("Basic", BASIC), ("Io", IO), ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        h = k32.CreateJobObjectW(None, None)
+        if not h:
+            return
+        info = EXT()
+        info.Basic.LimitFlags = 0x2000 | 0x800                # KILL_ON_JOB_CLOSE | BREAKAWAY_OK
+        if not k32.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            k32.CloseHandle(h)
+            return
+        self.h, self.k32 = h, k32
+
+    def add(self, popen):
+        """put a started process (and so everything it starts later) in the job; False when Windows refused"""
+        if not self.h:
+            return False
+        try:
+            return bool(self.k32.AssignProcessToJobObject(self.h, int(popen._handle)))
+        except Exception:
+            return False
 
 
 # ----------------------------------------------------------------------------- the queue
@@ -668,6 +720,7 @@ class Runner:
         self.closed = threading.Event()
         self.thread = None
         self._saved = 0
+        self.job = KillJob()
 
     # ----------------------------------------------------------------- records
     @staticmethod
@@ -758,7 +811,7 @@ class Runner:
 
     def resume(self, rid):
         parent = self.load(rid)
-        if parent.get("status") not in ("stopped", "limit", "failed", "interrupted", "nodraw") or parent.get("continued_by"):
+        if parent.get("status") not in ("stopped", "limit", "failed", "interrupted", "nodraw", "issues") or parent.get("continued_by"):
             raise ValueError("이어서 할 실행이 아닙니다 (%s)" % parent.get("status"))
         run = self.enqueue("continue", parent["part"], parent["model"], parent["effort"], "", parent=rid,
                            agent=parent.get("agent") or "claude")
@@ -870,6 +923,7 @@ class Runner:
         except OSError:
             pass
         run["pid"] = p.pid
+        run["in_job"] = self.job.add(p)                           # it ends with this process, whatever ends it
         self.proc, self.cur, self.stopping = p, run, False
         self._act("info", "시작: %s · %s · %s" % (AGENT_NAMES[agent], model_label(agent, run["model"]), effort_label(agent, run["effort"])))
         self.save(run)
@@ -1117,16 +1171,26 @@ class Runner:
                     "Codex CLI" if run.get("agent") == "gpt" else "Claude Code", p.returncode))[:800]
             run["ended"] = now()
             run["rc"] = p.returncode
-            self._step({"done": "완료", "questions": "질문 있음"}.get(run["status"], "멈춤"))
+            final, run["status"] = run["status"], "running"      # the page sees the final status only once it is final
             self.save(run)
         cleanup_sw(run)                                           # my SolidWorks must not outlive the run
         with self.lock:
+            run["status"] = final
+            self._step({"done": "완료", "questions": "질문 있음"}.get(run["status"], "멈춤"))
             run["jobs"] = run_jobs(run)
             if run["status"] in ("done", "questions") and not run["jobs"] and not read_questions(run["dir"]):
                 # ended "successfully" without a drawing: a refusal (GPT declines e.g. weapon parts) or it gave up
                 run["status"] = "nodraw"
                 run["error"] = "도면을 만들지 않고 끝났습니다. 아래 결과 보고에 이유가 있습니다."
                 self._step("멈춤")
+            elif run["status"] in ("done", "questions") and run["jobs"]:
+                last = max(run["jobs"], key=lambda r: (str(r.get("created") or ""), r.get("mtime") or 0))
+                why = job_verdict(last)
+                run["check"] = {"job": last.get("id"), "ok": not why, "why": why}
+                if why and run["status"] == "done":          # the agent said done, the files say otherwise
+                    run["status"] = "issues"
+                    run["error"] = "검사가 끝나지 않은 채 멈췄습니다: %s. '이어서 하기'로 마저 고칠 수 있습니다." % ", ".join(why)
+                    self._step("멈춤")
             self.save(run)
             self.proc, self.cur = None, None
 
@@ -1210,9 +1274,29 @@ class Runner:
         run = self.load(rid)
         d = self.summary(run)
         d.update(activity=run.get("activity", [])[-120:], steps=run.get("steps", []), checks=run.get("checks"), session_id=run.get("session_id"),
+                 check=run.get("check"), timing=step_timing(run),
                  questions_list=run.get("questions") or [], answers=run.get("answers") or [],
                  result_text=(run.get("result") or {}).get("result"), answer_pending=run.get("status") == "questions")
         return d
+
+
+def step_timing(run):
+    """time spent per step label ([{s, sec, n}] in first-seen order): from each step change to the next one, the last
+    one until the run ended (or now). n = how often the step was entered (e.g. build 3x = three build / check rounds)"""
+    steps = run.get("steps") or []
+    end = run.get("ended") or now()
+    out, idx = [], {}
+    for k, st in enumerate(steps):
+        t1 = steps[k + 1]["t"] if k + 1 < len(steps) else end
+        if st["s"] in ("완료", "질문 있음", "멈춤"):
+            continue
+        if st["s"] not in idx:
+            idx[st["s"]] = len(out)
+            out.append({"s": st["s"], "sec": 0.0, "n": 0})
+        o = out[idx[st["s"]]]
+        o["sec"] = round(o["sec"] + max(0.0, t1 - st["t"]), 1)
+        o["n"] += 1
+    return out
 
 
 def guard_allowed(d):
@@ -1263,8 +1347,33 @@ def run_jobs(run):
     t1 = datetime.datetime.fromtimestamp((run.get("ended") or now()) + 5).isoformat(timespec="seconds")
     want = os.path.normcase(os.path.abspath(run["part"]))
     rows = P.jobs(roots=[os.path.join(ws, "tmp", "claudedrawing")])
+    lo, hi = int(run["started"]), (run.get("ended") or now()) + 5
+    # made in this run, or (a continued / answered run finishing an earlier job) checked again during it
     return [r for r in rows if r.get("part_path") and os.path.normcase(os.path.abspath(r["part_path"])) == want
-            and t0 <= str(r.get("created") or "") <= t1]
+            and (t0 <= str(r.get("created") or "") <= t1 or (r.get("report_mtime") and lo <= r["report_mtime"] <= hi))]
+
+
+def job_verdict(row):
+    """why the newest drawing of a run is not finished, [] when it is: drawing + PDF on disk, checked after the last
+    save (report newer than the drawing, build not stale) with 0 MISMATCH / lookup, 0 layout, 0 missing, part untouched"""
+    why = []
+    if not row.get("has_drawing"):
+        why.append("도면 파일 없음")
+    if not row.get("has_pdf"):
+        why.append("PDF 없음")
+    if not row.get("checked"):
+        why.append("검사(finalize) 안 함")
+    else:
+        if row.get("drawing_mtime") and row.get("report_mtime") and row["report_mtime"] + 1 < row["drawing_mtime"]:
+            why.append("마지막 저장 뒤에 검사하지 않음")
+        if row.get("stale"):
+            why.append("빌드 스크립트가 마지막 저장 뒤에 바뀜")
+        for k, label in (("mismatch", "치수 MISMATCH·조회 실패"), ("layout", "배치 문제"), ("missing", "누락")):
+            if row.get(k):
+                why.append("%s %d" % (label, row[k]))
+        if row.get("untouched") is False:
+            why.append("파트 파일이 바뀜")
+    return why
 
 
 _sw_lock = threading.Lock()

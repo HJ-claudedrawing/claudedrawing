@@ -27,6 +27,15 @@ def make_job(prompt, sid):
         n += 1
     w = os.path.join(root, "%s_claudedrawing_v%d" % (stem, n))
     os.makedirs(w)
-    json.dump({"part": part, "part_stem": stem, "version": n, "created": datetime.datetime.now().isoformat(timespec="seconds")},
+    out = os.path.join(tmp, "fake_out")                     # not under the job root: prefs_io skips those as smoke outputs
+    os.makedirs(out, exist_ok=True)
+    drw, pdf = os.path.join(out, os.path.basename(w) + ".SLDDRW"), os.path.join(out, os.path.basename(w) + ".pdf")
+    json.dump({"part": part, "part_stem": stem, "version": n, "created": datetime.datetime.now().isoformat(timespec="seconds"),
+               "drawing": drw, "pdf": pdf, "work": w},
               open(os.path.join(w, "job.json"), "w", encoding="utf-8"), ensure_ascii=False)
+    open(drw, "wb").write(b"fake drawing")
+    open(pdf, "wb").write(b"%PDF fake")
+    if "NOCHECK" not in prompt:                             # a run that stops before finalize leaves no report
+        json.dump({"mismatch": 0, "lookup_failures": 0, "layout_issues": [], "coverage": {"missing_total": 0},
+                   "cnc": {"issues": []}, "part_untouched": True}, open(os.path.join(w, "report.json"), "w", encoding="utf-8"))
     return w

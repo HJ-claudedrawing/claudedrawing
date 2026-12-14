@@ -618,6 +618,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
         raise ValueError("unknown: " + path)
 
 
+def _on_console_close(srv):
+    """closing this console window (or logging off) used to end the process with no clean-up. Windows gives a
+    handler ~5 s: stop the drawing and close my SolidWorks the normal way. The job object (runner.KillJob) ends
+    the agent even if this does not finish; recover() at the next start closes what is left."""
+    if os.name != "nt":
+        return
+    import ctypes
+    HANDLER = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+
+    def handler(kind):
+        if kind in (2, 5, 6):                                 # CTRL_CLOSE / CTRL_LOGOFF / CTRL_SHUTDOWN
+            try:
+                srv.runner.shutdown()
+            except Exception:
+                pass
+            return 1
+        return 0                                              # Ctrl+C: KeyboardInterrupt as before
+    srv._console_handler = HANDLER(handler)                   # keep a reference: ctypes callbacks must stay alive
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(srv._console_handler, True)
+
+
 def serve(port=0, browser=True, idle=300):
     srv = Server(port)
     print("설정 화면: %s" % srv.url)
@@ -637,6 +658,7 @@ def serve(port=0, browser=True, idle=300):
                 srv.shutdown()
                 return
     threading.Thread(target=watchdog, daemon=True).start()
+    _on_console_close(srv)
     if browser:
         webbrowser.open(srv.url)
     try:

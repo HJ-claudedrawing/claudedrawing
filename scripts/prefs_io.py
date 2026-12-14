@@ -405,6 +405,12 @@ def jobs(limit=200, roots=None):
                    # when the drawing was printed: the PDF keeps its time when outputs are moved, the records do not
                    "mtime": os.path.getmtime(j["pdf"]) if (j.get("pdf") and os.path.exists(j["pdf"])) else
                    os.path.getmtime(os.path.join(w, "report.json")) if rep else os.path.getmtime(jf)}
+            row["report_mtime"] = os.path.getmtime(os.path.join(w, "report.json")) if rep else None
+            row["drawing_mtime"] = os.path.getmtime(j["drawing"]) if row["has_drawing"] else None
+            try:
+                row["stale"] = jobmod.stale_build(w)              # build scripts changed / last build failed after the save
+            except Exception:
+                row["stale"] = None
             if rep:
                 cov, cnc = rep.get("coverage") or {}, rep.get("cnc") or {}
                 row.update({"mismatch": (rep.get("mismatch") or 0) + (rep.get("lookup_failures") or 0),
