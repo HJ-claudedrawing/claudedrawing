@@ -17,7 +17,8 @@ D = Drawing(job, need=(300, 220))
 P = D.prefs
 T = D.base_view(sheet_x="+x", sheet_y="+y", at=(115, 195), scale=1)      # looking down the axis
 A = D.section(T, (-62, 0, 40), (62, 0, 40), (115, 95), "A", up="+z")       # cut plane Y = 0, placed below, Z up
-I = D.iso(at=(310, 175), scale=0.8)
+na, tb = D.notes_anchor(), D.tinfo.get("title_block")      # keep the iso view under the notes block (top right)
+I = D.iso(at=(320, (tb[3] + na[1] - 35) / 2 if na and tb else 175), scale=0.8)
 ST = lambda p: D.S(T, p)
 
 # ---------------------------------------------------------------- top view: diameters, P.C.D, angles

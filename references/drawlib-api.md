@@ -37,19 +37,21 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 
 | 함수 | 찾는 것 |
 |---|---|
-| `D.L(v, "x", 0, "z", 20, y=0)` | x=0인 직선, z 방향 길이 20 이상, (선택) y=0 |
+| `D.L(v, "x", 0, "z", 20, y=0)` | x=0인 직선, z 방향 길이 20 이상, (선택) y=0. 고정 좌표 대신 범위도 된다: `y=(10, 40)`이면 모서리 전체가 y 10~40 안에 있다 |
+| `D.Le(v, p0, p1)` | 양 끝점이 p0, p1인 직선(모델 mm, 순서 무관, 허용 0.15) |
 | `D.Lp(v, lambda a, b: ..., "tag")` | 조건식으로 직선 찾기 (a, b = 양 끝점 모델 mm) |
 | `D.A(v, r, x=.., y=.., end={..})` | 반지름 r 원/호, 중심 좌표 지정. `end`로 같은 R 여러 조각 중 선택 |
 | `D.circle(v, r, (x, y, z))` | 구멍 원: 그 점을 지나는 구멍 축 위의 반지름 r 원 (깊이 무관) |
 | `D.Cv(v, p0, p1)` | 교선 같은 일반 곡선 |
 
-조건에 맞는 모서리가 여럿이면 **목록의 첫 번째**를 돌려준다. 평행한 선이 가까이 있으면 `fix`·`span_min`이나 `Lp` 조건을 좁힌다.
+조건에 맞는 모서리가 여럿이면 **목록의 첫 번째**를 돌려준다. 후보들이 시트의 다른 자리에 있으면(`L`·`Lp`·`A`) 로그에 `?? ambiguous ... first taken (x, y); others [...]`가 찍힌다. 앞뒤로 겹쳐 같은 선으로 보이는 모서리는 조용히 넘어간다. 경고가 나오면 범위·`Le`·`Lp` 조건으로 좁힌다.
 못 찾으면 로그에 `!! ... not found`가 찍히고 None이 돌아간다. 그 치수는 만들어지지 않는다.
 
 ### 모서리 목록 (`D.edges`)과 필렛·모따기 위치 (`D.where`)
 
 | 함수 | |
 |---|---|
+| `D.dump_edges({"F": F, "T": T})` | 뷰마다 축·외곽·모서리 목록을 `<work>/edges.json`에 쓰고 `D.where`도 로그에 남긴다. 조회는 `python SKILL_DIR/scripts/edges.py <work> F [--kind arc] [--r 5] [--at x=12.5] [--near x,y,z]`. 줄 앞 번호는 `D.edges(v)`의 순번이다 |
 | `D.edges(v)` | 그 뷰에 보이는 모델 모서리 목록(뷰마다 캐시). 원소는 튜플 7개짜리: 호·원 `("arc", e, 중심, r, 끝a, 끝b, 축)`, 직선·곡선 `("line" 또는 "crv", e, 끝a, 끝b, None, None, None)`. 좌표는 모델 mm(numpy 배열), `r`은 float, `e`는 COM 객체 |
 | `D.where({"F": F, "T": T, ...})` | 필렛·모따기 곳마다 어느 뷰에서 보이는지: `{'필렛3#2': {'T': 'arc', 'F': 'line'}}`. `arc`면 R 치수, `line`·`crv`·`edge`면 지시선. 로그 `WHERE ... NOT VISIBLE`이면 단면·상세도를 더한다 |
 | `D.survey()` | `<work>/survey.json` (dict, 한 번 읽어 둠) |
@@ -57,14 +59,12 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.describe(e)` | 모서리·스케치 요소의 모델 기하(기록용 dict) |
 | `D.select(v, e, append)` / `D.select_at(v, e, p)` | 직접 API를 쓸 때의 선택 / 모델 점 p에서 클릭해 선택(지시선 시작점) |
 
-json으로 덤프하기 (객체 `e`는 뺀다). 덤프는 크니 통째로 읽지 말고 python으로 걸러 본다.
+뷰 단계(`python <work>/build.py <work> views`, 뼈대 `examples/build_template.py`):
 ```python
-import json
-def row(x):
-    return [x[0]] + [a.tolist() if hasattr(a, "tolist") else a for a in x[2:]]
-dump = {nm: [row(x) for x in D.edges(v)] for nm, v in {"F": F, "T": T}.items()}
-json.dump(dump, open(os.path.join(job["work"], "edges.json"), "w", encoding="utf-8"))
-D.where({"F": F, "T": T})                     # 로그에 곳마다 WHERE 한 줄
+VIEWS = {"F": F, "T": T}
+if STAGE == "views":
+    D.dump_edges(VIEWS)                       # edges.json + 곳마다 WHERE 한 줄
+    sys.exit(0)                               # 저장하지 않는다
 ```
 
 ## 치수·주기

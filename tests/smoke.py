@@ -31,7 +31,9 @@ TMP = os.path.join(tempfile.gettempdir(), "claudedrawing", "smoke_run")   # own 
 PARTS = os.path.join(TMP, "parts")
 OUT = os.path.join(TMP, "out")
 os.makedirs(TMP, exist_ok=True)
-env = dict(os.environ, PYTHONUTF8="1", CLAUDEDRAWING_OUTPUT_DIR=os.path.join(OUT, "{part}"))
+BUILDS = os.path.join(TMP, "builds")                  # the build archive of these runs (never the user's settings/builds)
+shutil.rmtree(BUILDS, ignore_errors=True)
+env = dict(os.environ, PYTHONUTF8="1", CLAUDEDRAWING_OUTPUT_DIR=os.path.join(OUT, "{part}"), CLAUDEDRAWING_BUILDS=BUILDS)
 if "--fresh-home" in sys.argv:
     home = os.path.join(TMP, "smoke_home")
     shutil.rmtree(home, ignore_errors=True)
@@ -54,6 +56,7 @@ def run(*args, ok_codes=(0,)):
     out = (p.stdout or "") + (p.stderr or "")
     if p.returncode not in ok_codes:
         print(out[-3000:])
+        subprocess.run([sys.executable, os.path.join(S, "swconn.py"), "finish"], env=env)   # never leave my SolidWorks behind
         raise SystemExit("FAILED: %s (exit %d)" % (" ".join(os.path.basename(a) for a in args), p.returncode))
     return out
 
@@ -93,8 +96,10 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     out = run(os.path.join(S, "survey.py"), os.path.join(PARTS, part + ".SLDPRT"))
     work = [l.split("->", 1)[1].strip() for l in out.splitlines() if l.startswith("job")][0]
     work = os.path.dirname(work)
-    run(os.path.join(ROOT, "examples", build), work)
-    fo = run(os.path.join(S, "finalize.py"), work, "--keep-sw", ok_codes=(0, 1))
+    open(os.path.join(work, "build.py"), "w", encoding="utf-8").write(           # build + check through cycle.py
+        "import runpy\nrunpy.run_path(%r, run_name='__main__')\n" % os.path.join(ROOT, "examples", build))
+    fo = run(os.path.join(S, "cycle.py"), work, "--keep-sw", ok_codes=(0, 1))
+    check(part + ": cycle.py ran the build, then finalize", "== check" in fo and "part untouched" in fo, fo[-300:])
     check_cnc("%s: CNC check uses the survey's geometry (no re-read)" % part, "geometry from the survey cache" in fo,
           next((l for l in fo.splitlines() if "[cnc]" in l), "no [cnc] line"))
     rep = json.load(open(os.path.join(work, "report.json"), encoding="utf-8"))
@@ -104,6 +109,10 @@ for part, build in (("demo_bracket", "build_demo_bracket.py"), ("demo_flange", "
     check(part + " 0 MISMATCH", rep["mismatch"] == 0 and rep["lookup_failures"] == 0, "%s/%s" % (rep["mismatch"], rep["lookup_failures"]))
     check(part + " 0 layout issues", not rep["layout_issues"], str([i["texts"] for i in rep["layout_issues"]])[:200])
     check(part + " coverage complete", rep["coverage"]["missing_total"] == 0, str(rep["coverage"]["positions"])[:200])
+    clean = not (rep["mismatch"] or rep["lookup_failures"] or rep["layout_issues"] or rep["coverage"]["missing_total"])
+    arch = rep.get("archived") or ""
+    check(part + ": a clean build is archived (and only then)", (bool(arch) and os.path.normcase(arch).startswith(os.path.normcase(BUILDS))
+          and os.path.exists(os.path.join(arch, "build.py"))) == clean, "archived %r, clean %s" % (arch, clean))
     # notes are placed by measuring them (GetExtent); a stale extent once put the notes block off the sheet
     sw_, sh_ = rep["calibration"]["sheet"]
     inv_ = json.load(open(os.path.join(work, "inventory.json"), encoding="utf-8"))
@@ -174,6 +183,24 @@ same_notes = len(nb(inv["items"])) == len(nb(quick["items"])) and all(
 check("finalize's quick inventory = full read (note boxes within 0.5 mm)",
       inv["views"] == quick["views"] and strip(inv["items"]) == strip(quick["items"]) and same_notes,
       "%d / %d items" % (len(quick["items"]), len(inv["items"])))
+
+# ---- the views stage of a build: dump the edges, WHERE for every fillet place, look them up with edges.py
+probe = os.path.join(TMP, "views_probe.py")
+open(probe, "w", encoding="utf-8").write(
+    "import sys\nsys.path.insert(0, %r)\nimport job as jobmod\nfrom drawlib import Drawing\n"
+    "D = Drawing(jobmod.load_job(sys.argv[1]), need=(330, 230))\n"
+    "F = D.base_view(sheet_x='+x', sheet_y='+z', at=(150, 120), scale=1)\nT = D.projected(F, at=(150, 210))\n"
+    "D.dump_edges({'F': F, 'T': T}, path=sys.argv[2])\n" % S)
+ej = os.path.join(TMP, "edges_probe.json")
+po = run(probe, bracket_work, ej)
+eo = run(os.path.join(S, "edges.py"), ej)
+ea = run(os.path.join(S, "edges.py"), ej, "T", "--kind", "arc")
+check("views stage: edges dumped and WHERE logged for the fillet places", os.path.exists(ej) and "WHERE 필렛1#1" in po and "WHERE 필렛1#2" in po,
+      po[-300:])
+check("edges.py lists the views and finds arcs in T", "F " in eo and "T " in eo and " arc " in ea and "of" in ea.splitlines()[0], (eo + ea)[:300])
+st = json.load(open(os.path.join(bracket_work, jobmod.STAMP), encoding="utf-8"))
+check("views stage saved nothing (the build stamp still matches the drawing)", jobmod.stale_build(bracket_work) is None and st.get("saved"),
+      str(st)[:200])
 
 # ---- markup loop on the bracket: circle the 2x Ø5.5 callout and ask to move it
 target = next(i for i in inv["items"] if i["type"] == "dim" and i.get("dim_type") == 6 and abs(i["value"] - 5.5) < 0.01)

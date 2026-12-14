@@ -176,7 +176,8 @@ def _lint_page(spans, segs, tinfo, blank):
             ov = np.where((w > 0) & (h > 0), w * h, 0.0)
             for j in np.nonzero(ov > 0.5)[0] + i + 1:
                 a, b = spans[i], spans[j]
-                issues.append({"kind": "text-text", "texts": [a["text"], b["text"]], "box": _union(a["box"], b["box"])})
+                issues.append({"kind": "text-text", "texts": [a["text"], b["text"]], "box": _union(a["box"], b["box"]),
+                               "suggest": _free_shift(b["box"], segs, spans, frame, blocked, skip=(i, j))})
     # lines through text (all segments against one text box at a time)
     if len(segs):
         L = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
@@ -192,7 +193,8 @@ def _lint_page(spans, segs, tinfo, blank):
             glyph = (grow[0] <= gx0) & (gx1 <= grow[2]) & (grow[1] <= gy0) & (gy1 <= grow[3]) & (L < 2.5 * h)
             hits = int(np.count_nonzero(~glyph & _crosses_many(segs, inner)))   # glyph: strokes of drawn symbols (⌴, ↧, Ø ...)
             if hits:
-                issues.append({"kind": "line-through-text", "texts": [s["text"]], "lines": hits, "box": bx})
+                issues.append({"kind": "line-through-text", "texts": [s["text"]], "lines": hits, "box": bx,
+                               "suggest": _free_shift(bx, segs, spans, frame, blocked, skip=(spans.index(s),))})
     # annotations inside title block / revision table / outside the frame
     for s in spans:
         cx, cy = (s["box"][0] + s["box"][2]) / 2, (s["box"][1] + s["box"][3]) / 2
@@ -221,6 +223,79 @@ def _union(a, b):
 
 def _inside(a, b):
     return a[0] >= b[0] and a[1] >= b[1] and a[2] <= b[2] and a[3] <= b[3]
+
+
+SHIFTS = [(0, 3), (0, -3), (3, 0), (-3, 0), (0, 6), (0, -6), (6, 0), (-6, 0), (0, 9), (0, -9), (9, 0), (-9, 0),
+          (6, 6), (-6, 6), (6, -6), (-6, -6)]
+
+
+def _free_shift(box, segs, spans, frame, blocked, skip=()):
+    """the smallest move (dx, dy) in sheet mm that puts this text box clear of every line, every other text,
+    the template boxes and the frame edge, or None. A hint for the build script, never applied automatically
+    (SolidWorks recentres linear-dimension text, and a move can create a new overlap the next check reports)."""
+    others = [_shrink(t["box"], 0.3) for k, t in enumerate(spans) if k not in skip]
+    for dx, dy in SHIFTS:
+        b = [box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy]
+        if frame and not _inside(b, frame):
+            continue
+        if any(_overlap(b, q) > 0 for q in blocked):
+            continue
+        if any(_overlap(_shrink(b, 0.3), q) > 0 for q in others):
+            continue
+        h = b[3] - b[1]
+        inner = [b[0] + 0.4, b[1] + 0.3 * h, b[2] - 0.4, b[3] - 0.3 * h]
+        if len(segs) and inner[2] > inner[0] and inner[3] > inner[1]:
+            if np.count_nonzero(_crosses_many(segs, [inner[0] - 0.6, inner[1] - 0.6, inner[2] + 0.6, inner[3] + 0.6])):
+                continue
+        return [dx, dy]
+    return None
+
+
+def _num(x):
+    return ("%.3f" % float(x)).rstrip("0").rstrip(".")
+
+
+def attach_sources(issues, records):
+    """name the build-script call behind each issue: the record (build_records.json) whose text holds the issue's
+    words and whose requested position `at` is nearest; plus the `at` that the suggested move gives"""
+    for it in issues:
+        if not it.get("texts"):
+            continue
+        cx, cy = (it["box"][0] + it["box"][2]) / 2, (it["box"][1] + it["box"][3]) / 2
+        best = None
+        for r in records or []:
+            if not r.get("at"):
+                continue
+            words = " ".join(str(r.get(k) or "") for k in ("label", "text", "prefix", "suffix", "below"))
+            if r.get("value") is not None:
+                words += " " + _num(r["value"])
+            nums = [w for w in re.findall(r"\d+(?:\.\d+)?", words)]
+            if not any(t.strip() and (t.strip() in words or any(n in re.findall(r"\d+(?:\.\d+)?", t) for n in nums))
+                       for t in it["texts"]):
+                continue
+            d = float(np.hypot(r["at"][0] - cx, r["at"][1] - cy))
+            if d < 40 and (best is None or d < best[0]):
+                best = (d, r)
+        if best:
+            r = best[1]
+            it["source"] = {"label": r.get("label"), "view": r.get("view"), "at": r.get("at")}
+            if it.get("suggest"):
+                it["source"]["at_suggest"] = [round(r["at"][0] + it["suggest"][0], 1), round(r["at"][1] + it["suggest"][1], 1)]
+    return issues
+
+
+def describe(it):
+    """one line per issue for the finalize summary"""
+    s = "%-22s %-30s sheet %d box %s" % (it["kind"], " | ".join(it.get("texts") or [])[:30], it.get("page", 0) + 1, it["box"])
+    if it.get("source"):
+        s += "  <- %s (%s, at %s)" % (it["source"]["label"], it["source"]["view"], it["source"]["at"])
+    if it.get("suggest"):
+        s += "  free if moved %+g,%+g mm" % tuple(it["suggest"])
+        if it.get("source", {}).get("at_suggest"):
+            s += " (at=%s)" % (tuple(it["source"]["at_suggest"]),)
+    elif it["kind"] in ("text-text", "line-through-text"):
+        s += "  no free spot within 9 mm: move further or change the view layout"
+    return s
 
 
 def picture(pdf, issues, png, dpi=110):

@@ -25,7 +25,9 @@ OX, OY = fx0 - 20, fy1 - 272.03                    # layout designed for the A3 
 # ---------------------------------------------------------------- views
 F = D.base_view(sheet_x="+x", sheet_y="+z", at=(110 + OX, 108 + OY), scale=1)     # front: X right, Z up
 T = D.projected(F, at=(110 + OX, 200 + OY))                                        # top: X right, Y up
-I = D.iso(at=(335 + OX, 200 + OY), scale=0.6)
+# the notes block hangs below the revision table (D.notes_anchor): put the iso view between it and the title block
+na, tb = D.notes_anchor(), D.tinfo.get("title_block")
+I = D.iso(at=(335 + OX, (tb[3] + na[1] - 35) / 2 if na and tb else 200 + OY), scale=0.6)
 S, ST = D.S, (lambda p: D.S(T, p))
 x0 = S(F, (0, 0, 0))[0]
 

@@ -66,6 +66,7 @@ def run(job, keep_sw=False, boxes=False):
         close(sw, d)
     json.dump(inv, open(os.path.join(job["work"], "inventory.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     issues, _ = check.lint(job["pdf"])
+    check.attach_sources(issues, recs)
     rep["layout_issues"] = issues
     if issues:
         check.picture(job["pdf"], issues, os.path.join(job["work"], "issues.png"))
@@ -79,7 +80,14 @@ def run(job, keep_sw=False, boxes=False):
     for k in range(rep["calibration"].get("pages", 1)):             # sheet.png, sheet_2.png, ...
         pdfout.render(job["pdf"], os.path.join(job["work"], "sheet.png" if k == 0 else "sheet_%d.png" % (k + 1)), 90, page=k)
     jobmod.verify_part(job)
+    rep["dims"] = sum(1 for r in recs if r.get("type") == "dim")
     json.dump(rep, open(os.path.join(job["work"], "report.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
+    try:
+        rep["archived"] = jobmod.archive_build(job, rep, summary(rep))
+        if rep["archived"]:
+            json.dump(rep, open(os.path.join(job["work"], "report.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
+    except Exception as ex:                           # the archive is a convenience: never fail the check for it
+        print("note: build not archived (%s)" % ex)
     if not keep_sw:
         finish()
     return (rep, inv) if boxes else rep
@@ -87,7 +95,10 @@ def run(job, keep_sw=False, boxes=False):
 
 def summary(rep):
     cov = rep["coverage"]
-    L = ["drawing : %s" % rep["drawing"], "pdf     : %s" % rep["pdf"],
+    L = ["drawing : %s" % rep["drawing"], "pdf     : %s" % rep["pdf"]]
+    if rep.get("archived"):
+        L.append("build archived: %s" % rep["archived"])
+    L += [
          "part untouched: %s" % rep["part_untouched"],
          "dimension MISMATCH: %d   lookup failures: %d" % (rep["mismatch"], rep["lookup_failures"])]
     if rep.get("unchecked_dims"):
@@ -96,7 +107,13 @@ def summary(rep):
         L.append("   of which RULE: %s" % v)
     L += [
          "layout issues: %d%s" % (len(rep["layout_issues"]), "  (see issues.png / issues_<sheet>.png in the job dir)"
-                                  if rep["layout_issues"] else ""),
+                                  if rep["layout_issues"] else "")]
+    import check
+    for it in rep["layout_issues"][:20]:
+        L.append("   " + check.describe(it))
+    if len(rep["layout_issues"]) > 20:
+        L.append("   ... %d more in report.json" % (len(rep["layout_issues"]) - 20))
+    L += [
          "coverage missing: %d" % cov["missing_total"]]
     import coverage
     if cov["missing_total"]:

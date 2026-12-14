@@ -828,7 +828,20 @@ def summary(S):
     for a in "xyz":
         L.append("PLANES ⊥%s at %s" % (a, [p["pos"] for p in S["planes"][a]]))
     if S["planes"]["oblique"]:
-        L.append("OBLIQUE PLANES %d" % len(S["planes"]["oblique"]))
+        L.append("OBLIQUE PLANES %d (coverage check 6: each group needs its angle and position on the drawing)" % len(S["planes"]["oblique"]))
+        fz = {f["i"]: f for f in S.get("faces") or []}
+        groups = {}
+        for o in S["planes"]["oblique"]:
+            k = (tuple(sorted(round(abs(c), 2) for c in o["n"])), round(o["area"], 1))
+            groups.setdefault(k, []).append(o)
+        for k, g in sorted(groups.items(), key=lambda kv: -kv[0][1] * len(kv[1]))[:25]:
+            f0 = fz.get(g[0]["face"], {})
+            b = f0.get("box")
+            ctr = np.round((np.array(b[:3]) + np.array(b[3:])) / 2, 2).tolist() if b else None
+            L.append("  %2dx face %-4s n %s  area %s  at %s  by %s" % (
+                len(g), g[0]["face"], g[0]["n"], _n(g[0]["area"]), ctr, sorted({fz.get(o["face"], {}).get("feature") for o in g} - {None})))
+        if len(groups) > 25:
+            L.append("  ... %d more groups in survey.json planes.oblique" % (len(groups) - 25))
     for title, key in (("FILLET", "fillet_features"), ("CHAMFER", "chamfer_features")):
         fs = S.get(key) or []
         if not fs:
@@ -849,7 +862,14 @@ def summary(S):
         for t in S["thin_faces"]:
             L.append("      face %-4d %-5s width %s x %s  by %s  at %s  next to %s" % (
                 t["face"], t["kind"], _n(t["width"]), _n(t["length"]), t["feature"], t["center"], ", ".join(t["neighbours"])))
-    L.append("FEATURES " + ", ".join("%s(%s)" % (f["name"], f["type"]) for f in S["features"]))
+    L.append("FEATURES (driving dimensions, mm / °: design intent, e.g. a value that is a radius of a P.C.D)")
+    for f in S["features"]:
+        if f.get("type") == "ProfileFeature" and any(f["name"] in [x["name"] for x in (g.get("sub") or [])] for g in S["features"]):
+            continue                                   # a sketch already listed under its feature
+        pat = "Pattern" in str(f.get("type"))
+        dims = ", ".join("%dx" % round(d["value"] / 1000) if pat and not d.get("angle") and d["value"] >= 1000 and abs(d["value"] % 1000) < 1e-6
+                         else ("%s°" if d.get("angle") else "%s") % _n(d["value"]) for d in f.get("dims") or [])   # a count is read as metres
+        L.append("  %s (%s)%s%s" % (f["name"], f["type"], ": " + dims if dims else "", "  SUPPRESSED" if f.get("suppressed") else ""))
     return "\n".join(L)
 
 
@@ -861,5 +881,6 @@ if __name__ == "__main__":
         jb = jobmod.load_job(arg)
     S, path = run(jb, png="--png" in sys.argv)
     print(summary(S))
+    print(jobmod.previous_builds_text(jb))
     print("survey ->", path)
     print("job    ->", os.path.join(jb["work"], "job.json"))

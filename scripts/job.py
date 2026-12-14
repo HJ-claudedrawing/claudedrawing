@@ -266,6 +266,94 @@ def stale_build(work):
     return None
 
 
+def templates_text(p):
+    """the analysed templates the preferences point at (from the cache; no SolidWorks): sheet, frame, title block
+    and other blocked boxes, so the view layout can be planned without opening templates.json"""
+    try:
+        cache = json.load(open(os.path.join(PREFS_DIR, "templates.json"), encoding="utf-8"))
+    except Exception:
+        return "TEMPLATES: none analysed yet (survey / the first build analyses the template)"
+    want = str(p.get("template") or "auto")
+    kw = str(p.get("template_keyword") or "")
+    rows = [t for t in cache.values() if (os.path.normcase(os.path.abspath(t["path"])) == os.path.normcase(os.path.abspath(want))
+                                          if want.lower() != "auto" else (not kw or kw in os.path.basename(t["path"])))]
+    L = ["TEMPLATES (sheet mm, x right / y up; keep views out of the title block and blocked boxes; "
+         "the notes block hangs below the revision table, see D.notes_anchor()):"]
+    for t in rows or cache.values():
+        L.append("  %s  sheet %s  frame %s  title block %s" % (t["path"], t["sheet"], t["frame"], t.get("title_block")))
+        for b in t.get("blocked") or []:
+            L.append("      blocked %s" % b)
+    return "\n".join(L)
+
+
+# ----------------------------------------------------------------------------- build archive (user decision 2026-12-14)
+BUILDS = os.environ.get("CLAUDEDRAWING_BUILDS") or os.path.join(PREFS_DIR, "builds")   # env: tests keep their own
+KEEP_BUILDS = 3
+
+
+def _stem_dir(stem):
+    return os.path.join(BUILDS, re.sub(r"[^\w.-]+", "_", stem))
+
+
+def archive_build(job, rep, summary_text=""):
+    """after a clean finalize (0 MISMATCH / lookup / layout / missing): keep the build scripts, waivers and the
+    summary in <settings>/builds/<part>/<sha8>_v<n>/ so a later drawing of the same part starts from them.
+    Drawings now go next to the part and job folders live in TEMP, so nothing else keeps them. Last 3 per part."""
+    clean = not (rep.get("mismatch") or rep.get("lookup_failures") or rep.get("layout_issues")
+                 or (rep.get("coverage") or {}).get("missing_total"))
+    if not clean:
+        return None
+    work = job["work"]
+    try:
+        st = json.load(open(os.path.join(work, STAMP), encoding="utf-8"))
+    except Exception:
+        st = {}
+    names = sorted(set(st.get("scripts") or {}) | {n for n in ("build.py", "views.py", "revise.py") if os.path.exists(os.path.join(work, n))})
+    if not names:
+        return None
+    dest = os.path.join(_stem_dir(job["part_stem"]), "%s_v%s" % (job["part_sha256"][:8], job.get("version")))
+    os.makedirs(dest, exist_ok=True)
+    for n in names + ["waivers.json", "plan.md"]:
+        if os.path.exists(os.path.join(work, n)):
+            shutil.copy2(os.path.join(work, n), os.path.join(dest, n))
+    meta = {"part": job["part"], "part_sha256": job["part_sha256"], "drawing": job["drawing"], "pdf": job["pdf"],
+            "version": job.get("version"), "saved": datetime.datetime.now().isoformat(timespec="seconds"),
+            "scripts": names, "dims": rep.get("dims"), "waivers": len((rep.get("coverage") or {}).get("waived") or [])}
+    json.dump(meta, open(os.path.join(dest, "build_meta.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    if summary_text:
+        open(os.path.join(dest, "summary.txt"), "w", encoding="utf-8").write(summary_text)
+    olds = sorted((d for d in glob.glob(os.path.join(_stem_dir(job["part_stem"]), "*")) if os.path.isdir(d)),
+                  key=os.path.getmtime, reverse=True)
+    for d in olds[KEEP_BUILDS:]:
+        shutil.rmtree(d, ignore_errors=True)
+    return dest
+
+
+def previous_builds(job):
+    """archived builds of this part, newest first: [(folder, same_part_file, meta)]"""
+    out = []
+    for d in sorted((d for d in glob.glob(os.path.join(_stem_dir(job["part_stem"]), "*")) if os.path.isdir(d)),
+                    key=os.path.getmtime, reverse=True):
+        try:
+            m = json.load(open(os.path.join(d, "build_meta.json"), encoding="utf-8"))
+        except Exception:
+            continue
+        out.append((d, m.get("part_sha256") == job["part_sha256"], m))
+    return out
+
+
+def previous_builds_text(job):
+    rows = previous_builds(job)
+    if not rows:
+        return "PREVIOUS BUILDS: none for %s" % job["part_stem"]
+    L = ["PREVIOUS BUILDS of %s (newest first): start from the newest one of the SAME part file - copy its build.py "
+         "(and what it imports, waivers.json) into this job and adjust; a changed part file is a reference only" % job["part_stem"]]
+    for d, same, m in rows:
+        L.append("  %s  %s  v%s %s  scripts %s" % (d, "same part file" if same else "PART CHANGED since (reference only)",
+                                                 m.get("version"), m.get("saved"), ", ".join(m.get("scripts") or [])))
+    return "\n".join(L)
+
+
 def load_job(path):
     if os.path.isdir(path):
         path = os.path.join(path, "job.json")
@@ -330,6 +418,7 @@ if __name__ == "__main__":
         for k, v in p.items():
             if not k.startswith("_"):
                 print("  %-24s %r" % (k, v))
+        print(templates_text(p))
     elif cmd == "new":
         print(json.dumps(new_job(sys.argv[2]), ensure_ascii=False, indent=1))
     elif cmd == "next":

@@ -431,8 +431,23 @@ class Drawing:
             self.ECACHE[k] = out
         return self.ECACHE[k]
 
+    def _first(self, v, hits, what):
+        """the first matching edge; logs '?? ambiguous' when the matches sit at different places on the sheet
+        (coincident back / front edges of one projected line are the same choice and stay quiet)"""
+        if len(hits) > 1:
+            mids = []
+            for x in hits:
+                a, b = (x[4], x[5]) if x[0] == "arc" else (x[2], x[3])
+                mids.append(tuple(np.round(self.S(v, (np.array(a) + np.array(b)) / 2), 1)) + (round(float(x[3]), 3) if x[0] == "arc" else 0,))
+            if len(set(mids)) > 1:
+                self.log("  ?? ambiguous %s in %s: %d candidates at different sheet places, first taken %s; others %s" % (
+                    what, G(v, "Name"), len(set(mids)), mids[0][:2], [m[:2] for m in sorted(set(mids) - {mids[0]})][:4]))
+        return hits[0][1]
+
     def L(self, v, ax, val, span_ax=None, span_min=0.0, **fix):
-        """line edge with constant `ax` = val (model mm), at least span_min long along span_ax, other coords fixed"""
+        """line edge with constant `ax` = val (model mm), at least span_min long along span_ax, other coords fixed.
+        fix values may be a number (= that coordinate at both ends) or a (lo, hi) range the whole edge lies in."""
+        hits = []
         for x in self.edges(v):
             if x[0] != "line":
                 continue
@@ -442,25 +457,58 @@ class Drawing:
                 continue
             if span_ax and abs(p1[AX[span_ax]] - p0[AX[span_ax]]) < span_min:
                 continue
-            if all(nr(p0[AX[a]], w, 0.1) and nr(p1[AX[a]], w, 0.1) for a, w in fix.items()):
-                return x[1]
+            if all((w[0] - 0.1 <= min(p0[AX[a]], p1[AX[a]]) and max(p0[AX[a]], p1[AX[a]]) <= w[1] + 0.1)
+                   if isinstance(w, (tuple, list)) else (nr(p0[AX[a]], w, 0.1) and nr(p1[AX[a]], w, 0.1))
+                   for a, w in fix.items()):
+                hits.append(x)
+        if hits:
+            return self._first(v, hits, "line %s=%s %s" % (ax, val, fix or ""))
         self.log("  !! line not found", G(v, "Name"), ax, val, span_ax, fix)
         return None
 
     def Lp(self, v, pred, tag=""):
-        for x in self.edges(v):
-            if x[0] == "line" and pred(x[2], x[3]):
-                return x[1]
+        hits = [x for x in self.edges(v) if x[0] == "line" and pred(x[2], x[3])]
+        if hits:
+            return self._first(v, hits, "line(pred) %s" % tag)
         self.log("  !! line(pred) not found", G(v, "Name"), tag)
         return None
 
+    def Le(self, v, p0, p1, tol=0.15, tag=""):
+        """line edge whose two end points are p0 and p1 (model mm, either order)"""
+        a, b = np.array(p0, float), np.array(p1, float)
+        for x in self.edges(v):
+            if x[0] == "line" and ((np.allclose(x[2], a, atol=tol) and np.allclose(x[3], b, atol=tol)) or
+                                   (np.allclose(x[2], b, atol=tol) and np.allclose(x[3], a, atol=tol))):
+                return x[1]
+        self.log("  !! line(ends) not found", G(v, "Name"), tag or (list(p0), list(p1)))
+        return None
+
+    def dump_edges(self, views, path=None, where=True):
+        """write what each view shows to <work>/edges.json (or path): {name: {axes, outline, edges}} with every edge
+        as [i, kind, a, b, c, d, e] in model mm (arc: centre, r, end a, end b, axis; line / crv: end a, end b).
+        Look rows up with scripts/edges.py instead of reading the file whole. where=True also logs D.where()."""
+        row = lambda x: [x[0]] + [None if a is None else (np.round(a, 4).tolist() if hasattr(a, "tolist") else round(float(a), 4)) for a in x[2:]]
+        out = {}
+        for nm, v in views.items():
+            out[nm] = {"name": G(v, "Name"), "axes": list(self.axes(v)), "outline": [round(t, 2) for t in self.outline(v)],
+                       "edges": [[i] + row(x) for i, x in enumerate(self.edges(v))]}
+        path = path or os.path.join(self.job["work"], "edges.json")
+        json.dump(out, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+        self.log("edges dumped: %s (%s)" % (path, ", ".join("%s %d" % (k, len(o["edges"])) for k, o in out.items())))
+        if where:
+            self.where(views)
+        return path
+
     def A(self, v, r, end=None, tol=0.06, **c):
         """circle / arc edge of radius r whose centre has the given model coords; end= picks the piece with that end point"""
+        hits = []
         for x in self.edges(v):
             if x[0] == "arc" and nr(x[3], r, 0.01) and all(nr(x[2][AX[a]], w, tol) for a, w in c.items()):
                 if end is not None and not any(all(nr(pt[AX[a]], w, 0.15) for a, w in end.items()) for pt in (x[4], x[5])):
                     continue
-                return x[1]
+                hits.append(x)
+        if hits:
+            return self._first(v, hits, "arc R%s %s" % (r, c or ""))
         self.log("  !! arc not found", G(v, "Name"), r, c)
         return None
 

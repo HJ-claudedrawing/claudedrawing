@@ -40,7 +40,7 @@ description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)�
 ## 1. 새 도면
 
 ```
-python SKILL_DIR/scripts/job.py prefs                                  # 선호 설정 확인 (파일 위치 포함)
+python SKILL_DIR/scripts/job.py prefs                                  # 선호 설정 + 템플릿(시트·틀·표제란·막힌 영역) 확인
 python SKILL_DIR/scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조사 -> <work>/survey.json, model_*.png
 ```
 - `survey.py` 출력에서 확인할 것:
@@ -52,6 +52,11 @@ python SKILL_DIR/scripts/survey.py "<part.SLDPRT>" --png              # job 생�
   - **FILLET / CHAMFER FEATURES**: FeatureManager 트리의 필렛·모따기 피처와 그 위치 목록
   - **THIN FACES**: 폭이 `thin_face_mm`(1.5)보다 좁은 띠 모양 면. 옆에 필렛·모따기가 없는 것만 나온다.
 - 렌더 PNG(`model_*.png`)를 직접 보고 형상을 이해한다.
+- `survey.py` 출력의 나머지:
+  - **FEATURES**: 피처마다 구동 치수(설계 의도)
+  - **OBLIQUE PLANES**: 경사면 묶음(법선, 넓이, 위치, 피처)
+  - **PREVIOUS BUILDS**: 이 파트의 보관된 빌드(아래)
+  - survey.json을 따로 뒤지기 전에 이 출력부터 본다.
 
 **얇은 면(THIN FACES)은 도면을 그리기 전에 사용자에게 묻는다** (사용자 표시 2026-11-26).
 - 도면에서 1 mm 남짓한 이중선으로 보인다. 대부분 모델 잔여물이다. 예: 사선 컷의 스케치 끝점이 벽면보다 1 mm 앞에서 끝나 팔 끝에 1 × 0.76 경사면이 남은 경우.
@@ -87,11 +92,19 @@ python SKILL_DIR/scripts/survey.py "<part.SLDPRT>" --png              # job 생�
 - 혼합형: 피처 묶음마다 데이텀을 정하고, 보고서에 적는다.
 - **데이텀 기호는 쓰임이 있을 때만 단다.** 기하공차가 참조하거나, 그 면·축에서 위치 치수를 2개 이상 잴 때만 단다. 두께·Ø·대칭 피치뿐이면 기호 없이 잰다(`references/datum-strategy.md` 첫 절).
 
-**빌드 스크립트 작성.** `<work>/build.py`를 새로 쓴다. 예시는 `examples/build_demo_bracket.py`(사각), `examples/build_demo_flange.py`(원통)이고, API는 `references/drawlib-api.md`에 있다.
+**빌드 스크립트 작성.** `<work>/build.py`를 쓴다. 시작점은 다음 순서로 고른다.
+1. survey 출력의 **PREVIOUS BUILDS**에 "same part file"이 있으면, 그 폴더의 `build.py`(와 그것이 import하는 파일, `waivers.json`)를 job 폴더로 복사해 고친다. 같은 파트를 다시 그리거나 개정할 때 가장 빠르다. "PART CHANGED"면 참고만 하고, 좌표와 치수는 새 survey로 다시 확인한다.
+   - 검사가 0/0/0으로 끝난 빌드는 `finalize.py`가 `~/.claude/claudedrawing/builds/<파트>/<해시8>_v<n>/`에 저장한다. 파트마다 최근 3개를 남긴다.
+2. 없으면 뼈대 `examples/build_template.py`를 복사한다.
+3. 비슷한 예시: `examples/build_demo_bracket.py`(사각), `examples/build_demo_flange.py`(원통)
+
+API는 `references/drawlib-api.md`에 있다.
 - 뷰는 `D.base_view(sheet_x="+x", sheet_y="+z", ...)`처럼 축으로 고른다. 이름(정면/윗면)은 템플릿마다 방향이 달라서 쓰지 않는다.
   - 파트가 Y-up이든 Z-up이든 원하는 시트 축만 주면 된다. 표준 뷰나 회전한 뷰를 고른다.
   - 다른 자리에 둘 단면은 `D.place(view, at)`로 정렬을 풀고 옮긴다.
-- 모서리를 찾기 전에 뷰마다 보이는 모서리를 한 번 덤프해서 확인하면 빠르다. `D.edges(view)`의 반환 형식과 json으로 저장하는 코드는 `references/drawlib-api.md` "모서리 목록"에 있다. 필렛·모따기 곳이 어느 뷰에서 보이는지는 `D.where({...})` 한 번으로 본다.
+- **뷰 단계**: 뷰만 만든 뒤 `python <work>/build.py <work> views`를 돌린다(뼈대에 들어 있다). `D.dump_edges(VIEWS)`가 모서리를 `<work>/edges.json`에 쓰고, 필렛·모따기 곳마다 어느 뷰에서 보이는지(`WHERE`)를 로그에 남긴다. 저장은 하지 않는다.
+  - 모서리는 `python SKILL_DIR/scripts/edges.py <work> F --kind arc --r 5`처럼 조건을 걸어 본다(`--at x=12.5`, `--near x,y,z`). edges.json을 통째로 읽거나 조회 스크립트를 새로 쓰지 않는다.
+  - 찾기 조건에 맞는 모서리가 시트의 다른 자리에 여럿 있으면 빌드 로그에 `?? ambiguous`가 찍힌다. 첫 번째가 맞는지 확인하고 조건을 좁힌다(`L`의 범위 인자, `D.Le` 양 끝점).
   - 경사면과 원의 교선은 원이 아니라 곡선(crv)으로 나온다.
   - 이런 모서리에 R 주기를 달 때는 `D.lnote`로 단다.
 - 3각법으로 배치한다: 위 = 윗면, 오른쪽 = 우측면. 필요하면 단면(`up="+z"`)이나 상세도를 쓴다.
@@ -121,7 +134,7 @@ python SKILL_DIR/scripts/cycle.py <work> --keep-sw   # 빌드(<work>/build.py) -
 | 항목 | 0이 아니면 |
 |---|---|
 | dimension MISMATCH / lookup failures | 모서리 찾기(`L`, `A`, `circle`) 조건을 고친다. `expect`는 모델(survey의 피처 치수·좌표)에서 온 값이다. 측정된 값으로 덮어 맞추지 않고, 잡힌 모서리가 맞는지 먼저 본다. lookup failures에는 `expect=` 없는 치수(값 검증 안 됨)와 규칙 위반(`EditTemplate`)도 들어간다 |
-| layout issues | `<work>/issues.png`(여러 장이면 `issues_2.png`…, 빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상. `no-template-blank` 한 건이면 배치 검사를 못 한 것이다: 메시지의 `template.py info <템플릿> --refresh`를 돌린다 |
+| layout issues | 요약의 문제마다 그 글자를 만든 빌드 호출(`<- 라벨 (뷰, at ...)`)과 비는 자리(`free if moved +3,+0 mm (at=...)`)가 붙는다. 먼저 이 줄로 `at`을 옮기고, 애매할 때만 `<work>/issues.png`(여러 장이면 `issues_2.png`…, 빨간 상자)를 본다. 옮긴 뒤에도 마지막 육안 검토는 한다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상. `no-template-blank` 한 건이면 배치 검사를 못 한 것이다: 메시지의 `template.py info <템플릿> --refresh`를 돌린다 |
 | coverage missing | 빠진 치수·주기를 넣는다. 필렛·모따기 `MISSING 필렛5#3 at [...]`이면 그 곳이 끝에서 보이는 뷰에 `D.fillet_call`을 단다. 주석으로 대신했다면 `<work>/waivers.json`에 이유를 적는다(`{"what": "필렛5#3", ...}` 또는 피처 이름). `oblique face N … NOT DEFINED`는 아래 "경사면 윤곽" |
 
 **누락 검사 6항목** (원본: `scripts/coverage.py` 머리말. 예외는 `<work>/waivers.json`에 `{"what": <키>, "reason": "..."}`):
