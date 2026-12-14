@@ -107,13 +107,45 @@ def claude_status(force=False):
     return v
 
 
-def claude_login():
-    """open a console window running `claude auth login` (the browser sign-in); the page never sees a password"""
+def claude_login(switch=False, email=None):
+    """open a console window running `claude auth login` (the browser sign-in); the page never sees a password.
+    switch: sign in with another account (the new sign-in replaces the current one; email pre-fills the page)"""
     cmd = agent_cmd()
     if not cmd:
         raise RuntimeError("Claude Code가 설치되어 있지 않습니다")
+    email = str(email or "").strip()
+    if email and not re.fullmatch(r"[^@\s\"]+@[^@\s\"]+\.[^@\s\"]+", email):
+        raise ValueError("이메일 주소가 올바르지 않습니다: %s" % email)
     _auth["v"] = None
-    subprocess.Popen(["cmd", "/k"] + cmd + ["auth", "login"], creationflags=subprocess.CREATE_NEW_CONSOLE, env=child_env_base())
+    login = cmd + ["auth", "login"] + (["--email", email] if email else [])
+    if switch:
+        _switch_console("Claude Code", login, cmd + ["auth", "status"])
+    else:
+        subprocess.Popen(["cmd", "/k"] + login, creationflags=subprocess.CREATE_NEW_CONSOLE, env=child_env_base())
+
+
+SWITCH = r'''
+import json, subprocess, sys
+name, login, status = sys.argv[1], json.loads(sys.argv[2]), json.loads(sys.argv[3])
+print("%s: 다른 계정으로 로그인합니다." % name)
+print()
+print("- 브라우저가 열리면 새 계정으로 로그인하고 승인하세요.")
+print("- 브라우저에 지금 계정이 로그인되어 있으면, 아래에 나오는 로그인 주소를 복사해")
+print("  시크릿 창(Ctrl+Shift+N)에 붙여 넣고 새 계정으로 로그인하세요.")
+print("- 새 계정은 이 PC의 %s 전체(터미널에서 쓰는 것 포함)에 적용됩니다." % name)
+print(flush=True)
+subprocess.call(login)
+print()
+print("지금 로그인된 계정:", flush=True)
+subprocess.call(status)
+input("\n끝났습니다. Enter를 누르면 창이 닫힙니다.")
+'''
+
+
+def _switch_console(name, login, status):
+    """a console window that explains the account switch, signs in, then shows the account now in use"""
+    subprocess.Popen([sys.executable, "-c", SWITCH, name, json.dumps(login), json.dumps(status)],
+                     creationflags=subprocess.CREATE_NEW_CONSOLE, env=child_env_base())
 
 
 def child_env_base():
@@ -151,18 +183,35 @@ def gpt_status(force=False):
         logged = rc == 0 and bool(re.search(r"logged in", txt, re.I)) and not re.search(r"not logged in", txt, re.I)
         method = "ChatGPT" if re.search(r"chatgpt", txt, re.I) else ("API key" if re.search(r"api key", txt, re.I) else None)
         v = {"installed": True, "logged_in": logged, "method": method, "plan": _cfg().get("gpt_plan"),
+             "email": _codex_email() if logged else None,
              "error": None if logged or rc is not None else txt[:300]}
     _gauth.update(t=now(), v=v)
     return v
 
 
-def gpt_login():
-    """open a console window running `codex login` (ChatGPT sign-in in the browser)"""
+def gpt_login(switch=False):
+    """open a console window running `codex login` (ChatGPT sign-in in the browser); switch: another account"""
     cmd = codex_cmd()
     if not cmd:
         raise RuntimeError("Codex CLI가 설치되어 있지 않습니다")
     _gauth["v"] = None
-    subprocess.Popen(["cmd", "/k"] + cmd + ["login"], creationflags=subprocess.CREATE_NEW_CONSOLE, env=child_env_base())
+    if switch:
+        _switch_console("Codex(GPT)", cmd + ["login"], cmd + ["login", "status"])
+    else:
+        subprocess.Popen(["cmd", "/k"] + cmd + ["login"], creationflags=subprocess.CREATE_NEW_CONSOLE, env=child_env_base())
+
+
+def _codex_email():
+    """the signed-in ChatGPT account's email, read from Codex's own auth.json (the id token's email claim)"""
+    if os.environ.get("CLAUDEDRAWING_CODEX_CMD"):
+        return None
+    try:
+        import base64
+        home = os.environ.get("CODEX_HOME") or os.path.join(HOME, ".codex")
+        tok = json.load(open(os.path.join(home, "auth.json"), encoding="utf-8"))["tokens"]["id_token"].split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(tok + "=" * (-len(tok) % 4))).get("email")
+    except Exception:
+        return None
 
 
 def gpt_models():

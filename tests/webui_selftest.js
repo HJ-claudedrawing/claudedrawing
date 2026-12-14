@@ -101,6 +101,14 @@
     showTab("draw");
     ok("draw tab: claude logged in", await until(() => q("#agents") && q("#agents").textContent.includes("로그인됨")), q("#agents") && q("#agents").textContent);
     ok("draw tab: GPT row", !!q('#agents [data-agent="gpt"] .nm'));
+    const swBtn = () => [...q('#agents [data-agent="claude"]').querySelectorAll("button")].find(b => b.textContent === "다른 계정");
+    ok("switch account: button", !!swBtn());
+    swBtn().click();
+    ok("switch account: panel with email", !!q('#agents [data-switch="claude"] input[type=email]'));
+    let swErr = null; try { await api("agent/login", {agent: "claude", switch: true, email: "not-an-email"}); } catch (e) { swErr = e.message; }
+    ok("switch account: bad email refused", swErr && swErr.includes("이메일"), swErr);
+    [...q('#agents [data-switch="claude"]').querySelectorAll("button")].find(b => b.textContent === "취소").click();
+    ok("switch account: cancel closes", !q('#agents [data-switch="claude"]'));
     const home = (await api("workspace")).default.replace(/[\\/]claudedrawing$/, "");
     const bad = await api("workspace/check", {path: home});
     ok("work folder: home refused", !bad.ok && bad.suggest, JSON.stringify(bad));

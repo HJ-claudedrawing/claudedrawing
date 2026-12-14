@@ -100,7 +100,7 @@ svg .datum-t{fill:var(--ink);font:600 9px var(--mono);text-anchor:middle}
 .iconbtn{width:30px;height:30px;border-radius:8px;border:1px solid transparent;background:none;color:var(--faint);cursor:pointer;display:flex;align-items:center;justify-content:center;margin-top:2px}
 .iconbtn:hover:not(:disabled){border-color:var(--line);color:var(--ink);background:var(--line2)}
 .iconbtn:disabled{opacity:.25;cursor:default}
-input[type=text],input[type=number],select,textarea{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);outline:none}
+input[type=text],input[type=email],input[type=number],select,textarea{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);outline:none}
 input[type=number]{max-width:140px}
 input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 input.bad{border-color:var(--bad)}
@@ -214,6 +214,11 @@ dialog p{margin:4px 0 0;color:var(--faint);font-size:12.5px}
 .agent .nm{font-weight:600}
 .agent .st{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .agent.off{opacity:.6}
+.agent-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.agent-switch{padding:0 18px 14px 52px;display:grid;gap:8px}
+.agent-switch .hint2{margin:0}
+.agent-switch-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.agent-switch-row input{flex:1 1 240px;min-width:0}
 .big-dot{width:10px;height:10px;border-radius:50%;background:var(--faint);justify-self:center}
 .big-dot.ok{background:var(--ok)}.big-dot.warn{background:var(--warn)}.big-dot.bad{background:var(--bad)}
 .ws-path{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -789,29 +794,54 @@ async function loadDraw(force){
 async function refreshRuns(){
   try { RUNS = await api("runs"); renderRuns(); if (OPEN) await loadDetail(OPEN, true); } catch(e){}
 }
+let switchWho = null, switchFrom = null;
+const acctSig = c => [c.logged_in, c.email, c.method, c.plan].join("|");
 function renderAgents(){
   const row = (who, name, install, account) => {
     const c = AG[who] || {};
     let st, dot, btn = null;
     if (!c.installed){ dot = "bad"; st = install; }
     else if (c.logged_in){ dot = "ok"; st = "로그인됨" + (c.plan ? " · " + cap(c.plan) + " 플랜" : "") + account(c) + (c.email ? " · " + c.email : "");
-      btn = el("button", {class:"btn sm", type:"button", onclick: () => loadDraw(true)}, "다시 확인"); }
+      if (loginPoll && loginWho === who) st += " · 새 창에서 다른 계정으로 로그인을 마치면 여기가 바뀝니다…";
+      btn = el("div", {class:"agent-btns"},
+        el("button", {class:"btn sm", type:"button", onclick: () => loadDraw(true)}, "다시 확인"),
+        el("button", {class:"btn sm", type:"button", "aria-expanded": String(switchWho === who),
+          onclick: () => { switchWho = switchWho === who ? null : who; renderAgents(); }}, "다른 계정")); }
     else { dot = "warn"; st = loginPoll && loginWho === who ? "브라우저에서 로그인을 마치면 여기가 바뀝니다…" : "로그인되어 있지 않습니다";
       btn = el("button", {class:"btn primary sm", type:"button", onclick: () => startLogin(who)}, "로그인"); }
-    return el("div", {class:"agent", "data-agent": who}, el("span", {class:"big-dot " + dot}), el("div", {}, el("div", {class:"nm"}, name), el("div", {class:"st"}, st)), btn);
+    const r = el("div", {class:"agent", "data-agent": who}, el("span", {class:"big-dot " + dot}), el("div", {}, el("div", {class:"nm"}, name), el("div", {class:"st"}, st)), btn);
+    return switchWho === who && c.logged_in ? [r, switchPanel(who, name)] : r;
   };
   put($("#agents"),
+    ...[].concat(
     row("claude", "Claude", "Claude Code가 설치되어 있지 않습니다. PowerShell에서: irm https://claude.ai/install.ps1 | iex",
       c => c.method === "claude.ai" ? " (claude.ai 계정)" : c.method ? " (" + c.method + ")" : ""),
     row("gpt", "GPT (Codex)", "Codex CLI가 설치되어 있지 않습니다. PowerShell에서: npm install -g @openai/codex",
-      c => c.method === "ChatGPT" ? " (ChatGPT 계정)" : c.method ? " (" + c.method + ")" : ""));
+      c => c.method === "ChatGPT" ? " (ChatGPT 계정)" : c.method ? " (" + c.method + ")" : "")));
 }
-async function startLogin(who){
-  try { await api("agent/login", {agent: who}); } catch(e){ toast("로그인 창을 열지 못했습니다: " + e.message, "bad"); return; }
-  toast("새 창에서 " + AGN[who] + " 로그인이 시작됩니다. 브라우저에서 승인하세요.");
+function switchPanel(who, name){
+  const email = who === "claude" ? el("input", {type:"email", placeholder:"새 계정 이메일 (선택: 로그인 화면에 미리 채워집니다)", "aria-label":"새 계정 이메일"}) : null;
+  const go = el("button", {class:"btn primary sm", type:"button"}, "로그인 창 열기");
+  go.onclick = () => startLogin(who, {switch: true, email: email ? email.value.trim() : ""});
+  return el("div", {class:"agent-switch", "data-switch": who},
+    el("p", {class:"hint2"}, "새 창에서 " + name + " 로그인을 시작합니다. 새 계정으로 로그인을 마치면 지금 계정 대신 새 계정을 씁니다. ",
+      "브라우저에 지금 계정이 로그인되어 있으면, 새 창에 나오는 로그인 주소를 시크릿 창(Ctrl+Shift+N)에 붙여 넣으세요. ",
+      "새 계정은 이 PC의 " + (who === "gpt" ? "Codex" : "Claude Code") + " 전체(터미널에서 쓰는 것 포함)에 적용됩니다. 도면 작업이 진행 중이거나 대기 중이면 바꿀 수 없습니다."),
+    el("div", {class:"agent-switch-row"}, email, go,
+      el("button", {class:"btn sm", type:"button", onclick: () => { switchWho = null; renderAgents(); }}, "취소")));
+}
+async function startLogin(who, opt){
+  opt = opt || {};
+  const from = acctSig(AG[who] || {});
+  try { await api("agent/login", Object.assign({agent: who}, opt)); } catch(e){ toast("로그인 창을 열지 못했습니다: " + e.message, "bad"); return; }
+  toast(opt.switch ? "새 창에서 다른 " + AGN[who] + " 계정으로 로그인하세요." : "새 창에서 " + AGN[who] + " 로그인이 시작됩니다. 브라우저에서 승인하세요.");
+  switchWho = null;
   clearInterval(loginPoll); let n = 0; loginWho = who;
+  const done = a => opt.switch ? a[who].logged_in && acctSig(a[who]) !== from : a[who].logged_in;
   loginPoll = setInterval(async () => { n++;
-    try { const a = await api("agent?force=1"); AG = a; if (a[who].logged_in || n > 60){ clearInterval(loginPoll); loginPoll = null; loginWho = null; renderNew(); } renderAgents(); } catch(e){} }, 3000);
+    try { const a = await api("agent?force=1"); AG = a; if (done(a) || n > 60){ clearInterval(loginPoll); loginPoll = null; loginWho = null;
+        if (opt.switch && done(a)) toast(AGN[who] + " 계정을 바꿨습니다" + (a[who].email ? ": " + a[who].email : "") + ".");
+        renderNew(); } renderAgents(); } catch(e){} }, 3000);
   renderAgents();
 }
 let wsEditing = false, wsCheckT = null;

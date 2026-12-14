@@ -571,7 +571,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise FileNotFoundError(p or "없음")
             return runmod.open_path(p)
         if path == "agent/login":
-            (runmod.gpt_login if b.get("agent") == "gpt" else runmod.claude_login)()
+            switch = bool(b.get("switch"))
+            if switch and self.server.runner.busy():
+                raise ValueError("도면 작업이 진행 중이거나 대기 중입니다. 작업이 끝난 뒤에 계정을 바꾸세요.")
+            if b.get("agent") == "gpt":
+                runmod.gpt_login(switch)
+            else:
+                runmod.claude_login(switch, b.get("email"))
             return {"ok": True}
         if path == "pick":
             kind = "part" if b.get("kind") == "part" else "folder"
