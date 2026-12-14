@@ -179,8 +179,91 @@ def new_job(part, version=None, prefs=None, out_dir=None):
         "work": work,
         "created": datetime.datetime.now().isoformat(timespec="seconds"),
     }
+    job["paths_key"] = paths_key(job)
     json.dump(job, open(os.path.join(work, "job.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return job
+
+
+# ----------------------------------------------------------------------------- output paths and build stamps
+def paths_key(job):
+    """fingerprint of where the job saves (out_dir, drawing, pdf). Written once by new_job; D.save() refuses to save
+    when job.json's paths no longer match it (an agent once pointed them at its work folder, 2026-12-09)"""
+    import hashlib
+    s = json.dumps([os.path.normcase(os.path.abspath(job.get(k) or "")) for k in ("out_dir", "drawing", "pdf")])
+    return hashlib.sha1(s.encode("utf-8")).hexdigest()[:16]
+
+
+def paths_changed(job):
+    """None when the output paths are the ones the job was made with (or the job predates the key)"""
+    k = job.get("paths_key")
+    if k and k != paths_key(job):
+        return ("job.json's out_dir / drawing / pdf were changed after the job was made. Do not change them: "
+                "drawings are saved where the settings say (output_dir). Make a new job with survey.py instead.")
+    return None
+
+
+STAMP = "build_stamp.json"
+
+
+def _sha(p):
+    import hashlib
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+
+def build_scripts(work, modules=None):
+    """the running script and every module it imported from the job folder -> {file name: sha256}"""
+    files = []
+    if sys.argv and sys.argv[0] not in ("", "-", "-c"):
+        files.append(os.path.abspath(sys.argv[0]))
+    for m in list((modules if modules is not None else sys.modules).values()):
+        f = getattr(m, "__file__", None)
+        if f:
+            files.append(os.path.abspath(f))
+    w = os.path.normcase(os.path.abspath(work))
+    out = {}
+    for f in files:
+        if f.lower().endswith(".py") and os.path.normcase(os.path.dirname(f)) == w and os.path.isfile(f):
+            out[os.path.basename(f)] = _sha(f)
+    return out
+
+
+def stamp_saved(work, drawing, scripts):
+    import time
+    json.dump({"saved": time.time(), "drawing": drawing, "scripts": scripts, "failed": None},
+              open(os.path.join(work, STAMP), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def stamp_failed(work, error):
+    """a build that opened a Drawing ended with an exception: the drawing on disk (if any) is from an earlier build"""
+    import time
+    p = os.path.join(work, STAMP)
+    try:
+        st = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        st = {}
+    st["failed"] = {"at": time.time(), "error": str(error)[:300]}
+    json.dump(st, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
+def stale_build(work):
+    """why the saved drawing is not the result of the build scripts as they are now, or None.
+    Jobs from before build stamps (no build_stamp.json) are not checked."""
+    p = os.path.join(work, STAMP)
+    if not os.path.exists(p):
+        return None
+    try:
+        st = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return None
+    f = st.get("failed")
+    if f and f.get("at", 0) >= (st.get("saved") or 0):
+        return "the last build ended with an error (%s); the drawing on disk is from an earlier build" % f.get("error")
+    for name, h in sorted((st.get("scripts") or {}).items()):
+        q = os.path.join(work, name)
+        if os.path.exists(q) and _sha(q) != h:
+            return ("%s changed after the drawing was last saved: the build was not run again, or it failed "
+                    "before saving (e.g. a SyntaxError)" % name)
+    return None
 
 
 def load_job(path):

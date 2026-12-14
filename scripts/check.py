@@ -115,7 +115,8 @@ def template_for(c, spans=()):
         if hit:
             return hit[0]
         print("!! layout check: the drawing's template %s has no blank print in the template cache "
-              "(python template.py info <template>)" % want)
+              "(python template.py info <template> --refresh)" % want)
+        return None                                       # never subtract another template's blank: lint() reports it
     if len(same) > 1:
         words = {s["text"] for s in spans}
         same.sort(key=lambda t: -len(words & {lb["text"] for lb in t.get("labels", [])}))
@@ -139,6 +140,10 @@ def lint(pdf):
         segs = _segs(page, c)
         if pno == 0:                                     # every sheet carries the same template
             tinfo = template_for(c, spans)
+            if not tinfo:                                # without the blank every title-block line and word would be
+                doc.close()                              # reported (6295 'issues' on 2026-12-07): one clear failure instead
+                return [{"kind": "no-template-blank", "page": 0, "box": [0.0, 0.0, 0.0, 0.0],
+                         "texts": ["template blank print missing: python template.py info \"%s\" --refresh" % (c.get("template") or "<template>")]}], c
             if tinfo:
                 bc = pdfout.read_meta(tinfo["blank_pdf"])
                 bp = pymupdf.open(tinfo["blank_pdf"])[0]

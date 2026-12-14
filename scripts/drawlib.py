@@ -82,6 +82,10 @@ class Drawing:
         """edit=True: open the job's existing drawing (a revision copy made by revise.py) instead of a new one.
         sheets=N: a new drawing gets N sheets, all copies of the template's blank first sheet"""
         self.job = job if isinstance(job, dict) else jobmod.load_job(job)
+        why = jobmod.paths_changed(self.job)
+        if why:
+            raise RuntimeError(why)
+        self._watch_failure()
         self.prefs = prefs or jobmod.load_prefs()
         self.sw, self.pid = get_sw()
         quiet_dims(self.sw)
@@ -130,6 +134,18 @@ class Drawing:
         self.log("template", self.tpl, "sheet", self.tinfo["sheet"], "frame", self.tinfo["frame"],
                  "sheets", self.sheet_names)
         self.log("standard views (sheet x, sheet y):", {VIEW_NAMES[k][0]: v for k, v in self.std.items()})
+
+    def _watch_failure(self):
+        """if this build script dies with an exception, record it so finalize.py does not check the older drawing"""
+        prev, work = sys.excepthook, self.job["work"]
+
+        def hook(t, e, tb):
+            try:
+                jobmod.stamp_failed(work, "%s: %s" % (t.__name__, e))
+            except Exception:
+                pass
+            prev(t, e, tb)
+        sys.excepthook = hook
 
     # ------------------------------------------------------------------ logging
     def log(self, *a):
@@ -545,7 +561,8 @@ class Drawing:
             if below:
                 G(dd, "SetText", 4, below)
             bad = expect is not None and not nr(val, expect, 0.02)
-            self.log("  DIM %-28s = %9.3f%s" % (label, val, "   <<< MISMATCH (expected %s)" % expect if bad else ""))
+            self.log("  DIM %-28s = %9.3f%s" % (label, val, "   <<< MISMATCH (expected %s)" % expect if bad else
+                                                 "   <<< UNCHECKED (no expect=)" if expect is None else ""))
             self.records.append({"type": "dim", "view": G(v, "Name"), "kind": kind, "label": label, "value": round(val, 4),
                                  "expect": expect, "mismatch": bad, "at": [round(at[0], 2), round(at[1], 2)],
                                  "prefix": prefix, "suffix": suffix, "below": below, "covers": covers or [],
@@ -1162,6 +1179,11 @@ class Drawing:
 
     # ------------------------------------------------------------------ save
     def save(self, path=None):
+        why = jobmod.paths_changed(self.job)
+        if why:
+            raise RuntimeError(why)
+        if path and os.path.normcase(os.path.abspath(path)) != os.path.normcase(os.path.abspath(self.job["drawing"])):
+            raise RuntimeError("save(path) elsewhere is not allowed: the drawing goes to job.json's 'drawing' (%s)" % self.job["drawing"])
         path = path or self.job["drawing"]
         os.makedirs(os.path.dirname(path), exist_ok=True)
         in_place = self.edit and os.path.normcase(path) == os.path.normcase(self.job["drawing"])
@@ -1185,10 +1207,12 @@ class Drawing:
             json.dump(self.job, open(os.path.join(w, "job.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         json.dump(self.records, open(os.path.join(w, "build_records.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         open(os.path.join(w, "build.log"), "w", encoding="utf-8").write("\n".join(self.LOG))
+        jobmod.stamp_saved(w, path, jobmod.build_scripts(w))
         mism = sum(1 for r in self.records if r.get("mismatch"))
         miss = sum(1 for s in self.LOG if "not found" in s or "failed" in s or "missing" in s or " EXC " in s)
-        self.log("saved %s   dims %d   MISMATCH %d   lookup/creation failures %d" % (
-            path, sum(1 for r in self.records if r["type"] == "dim"), mism, miss))
+        unchecked = sum(1 for r in self.records if r["type"] == "dim" and r.get("expect") is None)
+        self.log("saved %s   dims %d   MISMATCH %d   lookup/creation failures %d   unchecked (no expect=) %d" % (
+            path, sum(1 for r in self.records if r["type"] == "dim"), mism, miss, unchecked))
         close(self.sw, self.d)
         return path
 

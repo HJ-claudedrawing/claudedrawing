@@ -13,6 +13,7 @@ copy of the template is printed once and its vector lines are read back. Results
 ~/.claude/claudedrawing/templates.json (keyed by path + mtime).
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -26,6 +27,7 @@ import job as jobmod
 import pdfout
 
 CACHE = os.path.join(jobmod.PREFS_DIR, "templates.json")
+BLANK_DIR = os.path.join(jobmod.PREFS_DIR, "_templates")     # blank prints the layout check subtracts
 SIZE_RE = re.compile(r"(?<![A-Z0-9])A([0-4])(?![0-9])", re.I)
 
 
@@ -141,9 +143,10 @@ def _analyse(sw, path):
             tb_notes.append([ext[0], ext[1], ext[3], ext[4]])
         except Exception:
             pass
-    work = os.path.join(jobmod.WORK_ROOT, "_templates")
-    os.makedirs(work, exist_ok=True)
+    work = BLANK_DIR                                   # with the settings, not in TEMP: a temp clean-up or another work
+    os.makedirs(work, exist_ok=True)                   # folder must not leave the cache pointing at a missing print
     stem = re.sub(r"[^\w.-]+", "_", os.path.splitext(os.path.basename(path))[0])
+    stem += "_" + hashlib.sha1(os.path.normcase(os.path.abspath(path)).encode("utf-8")).hexdigest()[:6]   # same name, other folder
     drw = save_as(d, os.path.join(work, stem + "_blank.SLDDRW"))
     close(sw, d)
     pdf = os.path.join(work, stem + "_blank.pdf")
@@ -224,13 +227,24 @@ def _analyse(sw, path):
 def info(sw, path, refresh=False):
     c = _cache()
     k = os.path.normcase(os.path.abspath(path))
-    if not refresh and k in c and abs(c[k]["mtime"] - os.path.getmtime(path)) < 1:
+    if not refresh and k in c and abs(c[k]["mtime"] - os.path.getmtime(path)) < 1 and blank_ok(c[k]):
         return c[k]
     r = analyse(sw, path)
     c[k] = r
     os.makedirs(os.path.dirname(CACHE), exist_ok=True)
     json.dump(c, open(CACHE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return r
+
+
+def blank_ok(t):
+    """the cached record's blank print is still there and readable (it lived in TEMP before 2026-12-14)"""
+    p = t.get("blank_pdf") or ""
+    if not os.path.isfile(p):
+        return False
+    try:
+        return bool(pdfout.read_meta(p))
+    except Exception:
+        return False
 
 
 def size_hint(path):

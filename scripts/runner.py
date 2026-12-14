@@ -46,10 +46,10 @@ GPT_FALLBACK = [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol"}]
 AGENT_NAMES = {"claude": "Claude", "gpt": "GPT"}
 ACTIVE = ("queued", "running")
 # a step counts only when python actually runs that script (not `wc -l finalize.py` or `grep ... build.py`)
-STEPS = [("survey", "조사"), ("probe", "빌드"), ("build", "빌드"), ("revise", "수정"), ("finalize", "검사"), ("swconn", "정리"), ("app", "정리")]
+STEPS = [("survey", "조사"), ("probe", "빌드"), ("cycle", "빌드"), ("build", "빌드"), ("revise", "수정"), ("finalize", "검사"), ("swconn", "정리"), ("app", "정리")]
 # python [-B] [-X utf8] [-u] then the script, bare or quoted (a quoted path may contain spaces)
 STEP_RE = re.compile(r"\bpython[\w.]*(?:\.exe)?[\"']?\s+(?:-[A-Za-z]+(?:\s+(?![-'\"])[\w.=]+(?=\s))?\s+)*"
-                     r"(?:'[^']*?|\"[^\"]*?|[^\s\"';|&]*?)\b(survey|probe|build|revise|finalize|swconn|app)\.py[\"']?"
+                     r"(?:'[^']*?|\"[^\"]*?|[^\s\"';|&]*?)\b(survey|probe|cycle|build|revise|finalize|swconn|app)\.py[\"']?"
                      r"(?=(\s+finish)?)", re.I)
 
 
@@ -612,7 +612,7 @@ def prompt_draw(run, ws):
          "파트: %s" % run["part"],
          "파트 파일은 절대 수정하지 않는다.",
          "스킬 위치: %s (SKILL.md를 먼저 끝까지 읽고 그대로 따른다. 그다음 에이전트 안내 references/%s를 읽는다. "
-         "다른 에이전트의 안내 파일은 읽지 않는다. 필요한 references도 읽는다)" % (_rel(SKILL), AGENT_GUIDE[run.get("agent") or "claude"])]
+         "다른 에이전트의 안내 파일은 읽지 않는다. 그 밖의 문서는 SKILL.md '읽을 문서' 목록대로, 필요할 때만 읽는다)" % (_rel(SKILL), AGENT_GUIDE[run.get("agent") or "claude"])]
     if run.get("note"):
         s.append("사용자 추가 지시: %s" % run["note"])
     s += ["",

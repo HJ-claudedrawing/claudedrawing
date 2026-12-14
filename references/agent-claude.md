@@ -11,7 +11,10 @@
 ## 도구
 
 - 명령은 Bash 도구(Git Bash)나 PowerShell 도구로 돌린다. 한글이 섞인 출력은 `PYTHONUTF8=1`을 켜고 본다.
-- 파일은 Write·Edit로 만들고 고친다.
+- 스킬 스크립트는 절대 경로로 부른다(`python "<SKILL_DIR>/scripts/cycle.py" "<work>" --keep-sw`). `cd`로 스킬 폴더에 들어가지 않는다.
+- **빌드와 검사는 `cycle.py` 한 명령으로** 돌린다. 빌드가 실패하면 finalize를 건너뛰고 트레이스백을 보여 준다. 따로 돌릴 때는 `&&`로 잇고(`;` 금지), 빌드 출력을 `| grep`·`| tail`로 거르지 않는다. 트레이스백이 사라져 실패를 못 본다(2026-12-07, 실패한 빌드 뒤에 이전 도면을 검사한 적이 있다).
+- 파일은 Write·Edit로 만들고 고친다. **build.py는 Edit로만 고친다.** 여러 곳이면 Edit를 여러 번(한 메시지에 묶어) 쓴다. python·heredoc·sed로 build.py를 다시 쓰지 않는다. 한글·Ø가 깨지거나 문자열에 줄바꿈이 들어가 SyntaxError가 난 적이 있다.
+- 서로 무관한 Read(렌더 PNG 여러 장, 문서 여러 개)와 조회는 한 메시지에 묶어 함께 부른다. `survey.py`는 `run_in_background`로 돌리고 그동안 문서를 읽는다.
 - 사용자에게 물을 때는 `AskUserQuestion`을 쓴다. 백그라운드 실행에서는 막혀 있다(아래).
 - 렌더 PNG는 Read 도구로 연다.
 

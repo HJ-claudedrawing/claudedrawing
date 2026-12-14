@@ -26,6 +26,12 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.place(view, at)` | 정렬을 풀고 외곽 중심을 `at`에 맞춤 (단면을 다른 자리에 둘 때) |
 | `D.axes(view)` | 시트 (가로, 세로)가 어느 모델 축인지. 예: `('+x', '+z')` |
 | `D.outline(view)` | 뷰 외곽 [x0, y0, x1, y1] 시트 mm |
+| `D.named_view(vid, at, scale)` | SolidWorks 표준 뷰 번호(1 정면 … 7 등각)로 뷰. 보통은 `base_view`를 쓴다 |
+| `D.label_below(view, gap=1.5)` | 뷰 이름표(`A-A (1 : 1)`)를 외곽 아래 가운데로 |
+| `D.S(view, p)` / `D.m2s(view, p)` / `D.vxf(view)` | 모델 mm → 시트 mm (x, y) / 모델 mm → 시트 **m** (3) / 뷰 변환 (R 3x3, t, scale) |
+| `D.view_sketch(view)` | (모델→뷰 스케치 변환 함수, 척도). 뷰 스케치 좌표가 필요할 때 |
+| `D.views()` / `D.view("도면뷰2")` | 모든 시트의 `{이름: 뷰}` / 이름으로 뷰 |
+| `D.goto(k)` / `D.sheet_of(view)` / `D.sheet()` | k번 시트로(아래 "여러 장") / 그 뷰의 시트 이름 / 현재 시트 다시 활성화 |
 
 ## 모서리 찾기 (치수 대상)
 
@@ -37,7 +43,29 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.circle(v, r, (x, y, z))` | 구멍 원: 그 점을 지나는 구멍 축 위의 반지름 r 원 (깊이 무관) |
 | `D.Cv(v, p0, p1)` | 교선 같은 일반 곡선 |
 
+조건에 맞는 모서리가 여럿이면 **목록의 첫 번째**를 돌려준다. 평행한 선이 가까이 있으면 `fix`·`span_min`이나 `Lp` 조건을 좁힌다.
 못 찾으면 로그에 `!! ... not found`가 찍히고 None이 돌아간다. 그 치수는 만들어지지 않는다.
+
+### 모서리 목록 (`D.edges`)과 필렛·모따기 위치 (`D.where`)
+
+| 함수 | |
+|---|---|
+| `D.edges(v)` | 그 뷰에 보이는 모델 모서리 목록(뷰마다 캐시). 원소는 튜플 7개짜리: 호·원 `("arc", e, 중심, r, 끝a, 끝b, 축)`, 직선·곡선 `("line" 또는 "crv", e, 끝a, 끝b, None, None, None)`. 좌표는 모델 mm(numpy 배열), `r`은 float, `e`는 COM 객체 |
+| `D.where({"F": F, "T": T, ...})` | 필렛·모따기 곳마다 어느 뷰에서 보이는지: `{'필렛3#2': {'T': 'arc', 'F': 'line'}}`. `arc`면 R 치수, `line`·`crv`·`edge`면 지시선. 로그 `WHERE ... NOT VISIBLE`이면 단면·상세도를 더한다 |
+| `D.survey()` | `<work>/survey.json` (dict, 한 번 읽어 둠) |
+| `D.edge_mid(e)` | 모서리 가운데의 모델 점. `D.lnote(v, e, text, at, label, pick=D.edge_mid(e))`로 화살표 끝을 거기에 |
+| `D.describe(e)` | 모서리·스케치 요소의 모델 기하(기록용 dict) |
+| `D.select(v, e, append)` / `D.select_at(v, e, p)` | 직접 API를 쓸 때의 선택 / 모델 점 p에서 클릭해 선택(지시선 시작점) |
+
+json으로 덤프하기 (객체 `e`는 뺀다). 덤프는 크니 통째로 읽지 말고 python으로 걸러 본다.
+```python
+import json
+def row(x):
+    return [x[0]] + [a.tolist() if hasattr(a, "tolist") else a for a in x[2:]]
+dump = {nm: [row(x) for x in D.edges(v)] for nm, v in {"F": F, "T": T}.items()}
+json.dump(dump, open(os.path.join(job["work"], "edges.json"), "w", encoding="utf-8"))
+D.where({"F": F, "T": T})                     # 로그에 곳마다 WHERE 한 줄
+```
 
 ## 치수·주기
 
@@ -57,6 +85,8 @@ D = Drawing(job, need=(가로mm, 세로mm))       # 파트를 읽기 전용으�
 | `D.datum_tag(v, edge_or_dim, "A", at)` | 데이텀 기호. 면 데이텀 = 모서리, 축 데이텀 = Ø 치수(`dim()` 반환값) |
 | `D.sk_begin(v)` → `k, ks`; `D.cline(k, p0, p1)`, `D.ccircle(v, k, ks, c, r)`, `D.carc3(k, a, b, mid)`, `D.spoint(k, p)`; `D.sk_end()` | 뷰 스케치: 중심선, P.C.D 원, 가상 꼭짓점. 이것들끼리 치수 가능(각도 = 중심선 2개). 필렛에 가린 경사면은 그 면의 연장선 위 두 점(가상 꼭짓점)을 `spoint`로 찍고 가로·세로 치수 2개를 주면 누락 검사 6번(경사면 윤곽)이 통과한다. 예: `P1 = D.spoint(k, (-32, 46, 50))`, `P2 = D.spoint(k, (5, 10, 50))`, `D.dim(F, P1, P2, at, "run 37", "h", 37)`, `D.dim(F, P1, P2, at2, "rise 36", "v", 36)` |
 | `D.centermarks(v, [circles])` | 중심 표시 |
+| `D.hole_text(n, dia, ...)` / `D.pattern_text(n, pitch, name)` | `hole_call`·`pattern_note`가 쓰는 글자만 만든다(설정의 표기). `lnote`·`below=`에 넣을 때 |
+| `D.dim(..., expect=값)` | **모든 치수에 `expect`를 준다.** 없으면 로그에 `UNCHECKED`가 찍히고 finalize가 lookup failure로 센다 |
 
 글자 위치 `at`은 시트 mm. 구멍 콜아웃은 구멍 바로 옆(10–25 mm), **위치 치수가 걸리지 않은 구멍**에 단다.
 
@@ -86,7 +116,12 @@ D.title({...}, scale="1:1")                   # 모든 시트의 표제란을 �
 | `D.notes([...])` | 주석 블록. 기본: 오른쪽 위 수정 내용 표 아래, 표 왼쪽 선에 맞춤(`notes_gap_mm` 아래). 설정 `notes_under_revision: false`이거나 `left_x`/`bottom_y`를 주면 왼쪽 아래 |
 | `D.notes_anchor()` | 주석 블록 왼쪽 위 모서리 (x, y) 시트 mm. 표가 없거나 설정이 꺼져 있으면 None. 뷰 배치 때 이 아래를 비워 둔다 |
 | `D.note(text, left_x, top_y)` | 자유 노트 |
-| `D.save()` | job의 경로로 저장, `<work>/build.log`, `build_records.json` 기록, 내 도면 창 닫기 |
+| `D.revision_table()` | 수정 내용 표 (없으면 None) |
+| `D.scale_text(scale)` | 척도 글자 (`1:2`) |
+| `D.save()` | job의 경로로 저장, `<work>/build.log`, `build_records.json`, `build_stamp.json`(빌드 스크립트 해시) 기록, 내 도면 창 닫기. `job.json`의 저장 경로가 바뀌었거나 다른 경로를 주면 저장을 거부한다 |
+| `D.log(...)` | 출력과 `build.log`에 한 줄 |
+
+도면 틀·표제란(시트 형식)은 고치지 않는다(`EditTemplate` 금지, SKILL.md 규칙 8).
 
 ## 수정 모드 (revise.py start 뒤)
 
@@ -97,5 +132,6 @@ D.move_ann("도면뷰2", "RD24", (140, 151))      # (뷰, 주석 이름)은 mark
 D.set_dim_text("도면뷰2", "RD6", 4, "아래 줄") # 1 앞, 2 뒤, 3 위, 4 아래 (값은 못 바꿈: 모델에서 옴)
 D.set_note_text("도면뷰1", "DetailItem12", "새 문구")
 D.delete_ann("도면뷰2", "RD30")
+D.ann("도면뷰2", "RD6")                        # 주석 객체 (직접 API를 쓸 때)
 D.save()
 ```

@@ -5,7 +5,7 @@
 Prismatic part -> one face datum per direction (A: bottom Z=0, B: left X=0, C: front Y=0).
 Dimension style 'mixed' (preferences dim_style): each feature is LOCATED once from the datum, its size /
 pitch is given locally next to it, and position dims go to the side of the view nearer to the feature with
-at most max_stack (3) parallel dims per side - no tower of 8 parallel dims.
+at most max_stack (a preference, default 3) parallel dims per side - no tower of 8 parallel dims.
 Views (third angle, 1:1, laid out for an A3 frame; on a bigger sheet the layout sits top-left):
 front = looking at the Y=0 face (sheet x = +X, y = +Z), top above it, iso.
 """

@@ -7,11 +7,17 @@ description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)�
 
 이 스킬은 버튼 하나로 도면을 찍어 내는 도구가 아니다. **에이전트(Claude Code 또는 Codex/GPT)가 파트를 조사하고, 파트마다 빌드 스크립트를 쓰고, 검사기를 돌려 문제가 0이 될 때까지 고치는 작업 방식**과 그 도구 묶음이다. 모든 스크립트는 `scripts/`에 있고, 아래 순서대로 쓴다.
 
-`SKILL_DIR` = 이 파일이 있는 폴더. 명령은 `python SKILL_DIR/scripts/<file>.py ...`로 실행한다. 한글이 섞인 출력은 `PYTHONUTF8=1`을 켜고 본다.
+`SKILL_DIR` = 이 파일이 있는 폴더. 명령은 `python SKILL_DIR/scripts/<file>.py ...`처럼 **절대 경로**로 실행한다(`cd`로 스킬 폴더에 들어가지 않는다. 작업 폴더가 따로 있다). 한글이 섞인 출력은 `PYTHONUTF8=1`을 켜고 본다.
 
 **에이전트별 안내를 이어서 읽는다.** 이 파일은 두 에이전트 공통이다. 실행 환경(샌드박스, 명령 시간 제한), 도구 이름, 백그라운드 실행의 도구 제약은 에이전트마다 달라서 따로 두었다. 이 파일 다음에 **자기 것 하나만** 읽는다.
 - Claude Code: `references/agent-claude.md`
 - Codex(GPT): `references/agent-codex.md`
+
+**읽을 문서** (필요할 때만 더 읽는다. 스크립트 소스는 문서에 없는 것을 찾을 때만 검색으로 본다):
+- 새 도면: 이 파일, 자기 에이전트 안내, `references/drawlib-api.md`, `references/callouts.md`, `references/datum-strategy.md`, 파트 분류에 맞는 예시 하나(`examples/build_demo_bracket.py` 사각 / `examples/build_demo_flange.py` 원통)
+- `references/api-notes.md`: 문제가 생겼을 때
+- `references/cnc-rules.md`: 선호 설정 `cnc_check: true`일 때
+- `references/markup-loop.md`: PDF 피드백(4절)일 때
 
 공통: 이 스킬의 명령은 사용자 Windows 계정으로 돈다(SolidWorks 라이선스, HKCU 템플릿 폴더, `~/.claude/claudedrawing` 설정을 쓰기 때문). 렌더 PNG(`model_*.png`, `sheet.png`, 크롭)는 에이전트의 이미지 보기 기능으로 직접 연다.
 
@@ -22,18 +28,20 @@ description: SolidWorks 파트(.SLDPRT)로 CNC 가공 도면(machining drawing)�
 3. **파일 이름**: `{파트이름}_claudedrawing_v{n}.SLDDRW` / `.pdf`. 버전은 자동으로 올라간다. 기존 파일을 덮어쓰지 않는다.
 4. **템플릿**은 사용자 SolidWorks 설정의 템플릿 폴더에서 고른다(`template.py`). 임의 템플릿을 쓰지 않는다.
 5. **선호 설정을 먼저 읽는다**: `~/.claude/claudedrawing/preferences.md`. 첫 실행 때 기본값에서 복사된다. 위쪽 값은 스크립트가 읽고, 아래 문장 규칙은 에이전트가 읽고 지킨다. 사용자가 "앞으로는 ~하게"라고 하면 이 파일을 고친다.
-   - 위쪽 값은 `python scripts/app.py set <키> <값>`으로 바꾼다. 검증하고, 주석을 유지하고, 백업을 남긴다. 문장 규칙은 파일을 직접 고친다(고치기 전 `app.py`가 쓰는 `backups/`에 사본이 없으면 먼저 `python -c "import sys; sys.path.insert(0,'scripts'); import prefs_io; prefs_io.backup('claude')"`).
-   - 사용자가 "설정 화면 열어줘"라고 하면 `python scripts/app.py settings`를 백그라운드로 실행하고, 출력된 주소를 알려 준다. 사용자가 직접 띄우려면 `claudedrawing settings`.
-   - 처음 쓰는 사용자에게는 `claudedrawing login`(또는 `python scripts/app.py login`)을 권한다. 이 명령은 묻는 단계가 있으니 사용자가 직접 터미널에서 실행한다.
+   - 위쪽 값은 `python SKILL_DIR/scripts/app.py set <키> <값>`으로 바꾼다. 검증하고, 주석을 유지하고, 백업을 남긴다. 문장 규칙은 파일을 직접 고친다(고치기 전 `app.py`가 쓰는 `backups/`에 사본이 없으면 먼저 `python -c "import sys; sys.path.insert(0,r'SKILL_DIR/scripts'); import prefs_io; prefs_io.backup('claude')"`).
+   - 사용자가 "설정 화면 열어줘"라고 하면 `python SKILL_DIR/scripts/app.py settings`를 백그라운드로 실행하고, 출력된 주소를 알려 준다. 사용자가 직접 띄우려면 `claudedrawing settings`.
+   - 처음 쓰는 사용자에게는 `claudedrawing login`(또는 `python SKILL_DIR/scripts/app.py login`)을 권한다. 이 명령은 묻는 단계가 있으니 사용자가 직접 터미널에서 실행한다.
    - 프로필(`~/.claude/claudedrawing/profile.json`)의 이름·부서는 표제란 '제도'·'작성부서'가 파트 속성에도 호출 값에도 없을 때만 들어간다. 다른 사람 이름을 지어내지 않는다.
 6. **모르는 값은 지어내지 않는다**: 도번, 수량, 후처리, 공차, 탭 규격은 비워 두고 보고에서 묻는다.
 7. **도면 숫자를 모델과 다르게 고치지 않는다.** 치수 값은 항상 모델에서 온다. 형상을 바꾸라는 요청이면 "모델 수정 필요"로 보고한다.
+8. **도면 틀·표제란(시트 형식)은 고치지 않는다.** 빌드 스크립트에서 `EditTemplate`로 시트 형식을 편집하지 않는다. 표제란 칸은 `D.title`로만 채운다. 틀이나 표제란에 문제가 있으면 보고한다. `finalize.py`가 빌드 스크립트의 `EditTemplate`를 규칙 위반으로 센다.
+9. **저장 위치를 바꾸지 않는다.** `job.json`의 `out_dir`·`drawing`·`pdf`는 `survey.py`가 설정(`output_dir`)대로 정한다. 바꾸면 `D.save()`가 저장을 거부한다.
 
 ## 1. 새 도면
 
 ```
-python scripts/job.py prefs                                  # 선호 설정 확인 (파일 위치 포함)
-python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조사 -> <work>/survey.json, model_*.png
+python SKILL_DIR/scripts/job.py prefs                                  # 선호 설정 확인 (파일 위치 포함)
+python SKILL_DIR/scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조사 -> <work>/survey.json, model_*.png
 ```
 - `survey.py` 출력에서 확인할 것:
   - 구멍 묶음(관통/DP/카운터보어/카운터싱크, 수량, P.C.D)
@@ -73,7 +81,7 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
 - 사각 가공품: 방향마다 한쪽 면을 데이텀으로 둔다. 기본 `dim_style: mixed`를 따른다.
   - 피처의 위치는 데이텀에서 한 번 잰다.
   - 크기와 피치는 피처 옆에 둔다.
-  - 한쪽에 병렬 치수를 `max_stack`(3)개까지만 쌓는다.
+  - 한쪽에 병렬 치수를 설정 `max_stack`개(기본 3)까지만 쌓는다.
   - 대칭 쌍은 중심선을 긋고 피치 하나로 준다.
   - 병렬 치수 탑은 만들지 않는다(사용자 피드백).
 - 혼합형: 피처 묶음마다 데이텀을 정하고, 보고서에 적는다.
@@ -83,7 +91,7 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
 - 뷰는 `D.base_view(sheet_x="+x", sheet_y="+z", ...)`처럼 축으로 고른다. 이름(정면/윗면)은 템플릿마다 방향이 달라서 쓰지 않는다.
   - 파트가 Y-up이든 Z-up이든 원하는 시트 축만 주면 된다. 표준 뷰나 회전한 뷰를 고른다.
   - 다른 자리에 둘 단면은 `D.place(view, at)`로 정렬을 풀고 옮긴다.
-- 모서리를 찾기 전에 뷰마다 보이는 모서리를 한 번 덤프해서 확인하면 빠르다. 예시는 `D.edges(view)`를 json으로 저장하는 방식이다.
+- 모서리를 찾기 전에 뷰마다 보이는 모서리를 한 번 덤프해서 확인하면 빠르다. `D.edges(view)`의 반환 형식과 json으로 저장하는 코드는 `references/drawlib-api.md` "모서리 목록"에 있다. 필렛·모따기 곳이 어느 뷰에서 보이는지는 `D.where({...})` 한 번으로 본다.
   - 경사면과 원의 교선은 원이 아니라 곡선(crv)으로 나온다.
   - 이런 모서리에 R 주기를 달 때는 `D.lnote`로 단다.
 - 3각법으로 배치한다: 위 = 윗면, 오른쪽 = 우측면. 필요하면 단면(`up="+z"`)이나 상세도를 쓴다.
@@ -100,19 +108,32 @@ python scripts/survey.py "<part.SLDPRT>" --png              # job 생성 + 조�
 - 모든 치수에 `expect=` 값을 준다. 로그에 MISMATCH가 나오면 잘못 잡은 모서리다.
 
 ```
-python <work>/build.py <work>                                # 빌드 (job 폴더를 인자로)
-python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 검사 + 누락 검사 + CNC 검사 + 파트 해시
+python SKILL_DIR/scripts/cycle.py <work> --keep-sw   # 빌드(<work>/build.py) -> 성공했을 때만 finalize
+                                                      # finalize = 인쇄 + 배치 검사 + 누락 검사 + CNC 검사 + 파트 해시
 ```
 
 ## 2. 검사 → 고치기 반복 (0 / 0 / 0이 될 때까지)
 
-`finalize.py` 요약에서 다음 넷이 모두 0이어야 끝난다.
+`cycle.py`(= 빌드 + `finalize.py`) 요약에서 다음 넷이 모두 0이어야 끝난다.
+- `cycle.py`는 빌드가 실패하면(종료 코드가 0이 아님) finalize를 돌리지 않고, 트레이스백 끝부분을 보여 준다. 전체 출력은 `<work>/cycle.log`에 있다.
+- `finalize.py`를 따로 돌릴 때도, 빌드 스크립트가 마지막 저장 뒤에 바뀌었거나 마지막 빌드가 오류로 끝났으면 `STALE DRAWING`으로 멈춘다(종료 코드 2). 이전 도면을 이번 빌드의 결과로 검사하지 않기 위해서다.
 
 | 항목 | 0이 아니면 |
 |---|---|
-| dimension MISMATCH / lookup failures | 모서리 찾기(`L`, `A`, `circle`) 조건이나 `expect` 값을 고친다 |
-| layout issues | `<work>/issues.png`(여러 장이면 `issues_2.png`…, 빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상 |
+| dimension MISMATCH / lookup failures | 모서리 찾기(`L`, `A`, `circle`) 조건을 고친다. `expect`는 모델(survey의 피처 치수·좌표)에서 온 값이다. 측정된 값으로 덮어 맞추지 않고, 잡힌 모서리가 맞는지 먼저 본다. lookup failures에는 `expect=` 없는 치수(값 검증 안 됨)와 규칙 위반(`EditTemplate`)도 들어간다 |
+| layout issues | `<work>/issues.png`(여러 장이면 `issues_2.png`…, 빨간 상자)를 보고 글자 위치를 옮긴다. 겹침, 글자 위를 지나는 선, 표제란 침범이 대상. `no-template-blank` 한 건이면 배치 검사를 못 한 것이다: 메시지의 `template.py info <템플릿> --refresh`를 돌린다 |
 | coverage missing | 빠진 치수·주기를 넣는다. 필렛·모따기 `MISSING 필렛5#3 at [...]`이면 그 곳이 끝에서 보이는 뷰에 `D.fillet_call`을 단다. 주석으로 대신했다면 `<work>/waivers.json`에 이유를 적는다(`{"what": "필렛5#3", ...}` 또는 피처 이름). `oblique face N … NOT DEFINED`는 아래 "경사면 윤곽" |
+
+**누락 검사 6항목** (원본: `scripts/coverage.py` 머리말. 예외는 `<work>/waivers.json`에 `{"what": <키>, "reason": "..."}`):
+
+| # | 보는 것 | 통과 조건 | 예외 키 |
+|---|---|---|---|
+| 1 | 구멍 묶음 | 지름별 주기 수량 = 구멍 수. 글에 관통 / DP n / ⌴ / P.C.D가 필요한 만큼 있다(설정의 표기로 읽음). 탭은 `Nx M12x1.5 탭 ...` 지시선 | `4x Ø4.5 관통`, `2x Ø2.5 DP 4.725` |
+| 2 | 위치 | 축마다 모든 평면 위치(바깥면·단차·포켓 벽·바닥)와 구멍 중심이 선형 치수로 데이텀에 이어진다. 대칭 치수는 양쪽을, P.C.D 주기는 그 구멍들을 잇는다 | `plane z 24.6` |
+| 3 | 내부 R·외부 라운드 | 그 R 값이 반지름 치수나 노트에 있다 | `R2.5` |
+| 4 | 필렛·모따기 피처 | 곳마다 direct / count / pattern / general 중 하나(1절) | `필렛3`, `필렛3#2` |
+| 5 | 바깥 지름(원통형) | 그 지름 값이 치수에 있다 | `Ø50` |
+| 6 | 경사면 윤곽 | 아래 "경사면 윤곽" | `oblique face 157` |
 
 - 선호 설정 `cnc_check: false`면 CNC 검사(가공 불가 내부 R·언더컷·깊은 구멍)와 CNC 빨간 원을 건너뛴다. 얇은 면(MDL)은 그대로 본다. 보고에 "CNC 검사 꺼짐"이라고 적는다.
 - **경사면 윤곽** (누락 검사 6번, 2026-12-04 추가): x·y·z에 수직이 아닌 평면(경사 리브, 방사형 포켓 옆면, 노치 빗면)은 방향과 위치가 도면에 있어야 한다. 다음 중 하나가 있으면 통과한다.
@@ -127,7 +148,7 @@ python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 �
 - 판단 기준은 `references/cnc-rules.md`에 있다. 최소 공구 R과 깊이 비율은 선호 설정에서 읽는다.
 - 마지막에는 `<work>/sheet.png`와 확대 크롭을 **직접 눈으로 본다**:
   ```
-  python scripts/pdfout.py render <pdf> <png> 200 x0 y0 x1 y1 [--page N]
+  python SKILL_DIR/scripts/pdfout.py render <pdf> <png> 200 x0 y0 x1 y1 [--page N]   # x0..y1 = 시트 mm(y 위쪽), N은 1부터
   ```
   자동 검사는 보조 수단이다.
 
@@ -142,7 +163,7 @@ python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 �
 6. 비워 둔 칸(도번, 수량, 후처리 등)
 7. 모델 값이 의심스러운 곳. 예: P.C.D가 반지름 값처럼 보이는 경우
 
-끝나면 `python scripts/swconn.py finish`(또는 `--keep-sw` 없이 finalize)로 내 SolidWorks를 닫는다.
+끝나면 `python SKILL_DIR/scripts/swconn.py finish`(또는 `--keep-sw` 없이 finalize)로 내 SolidWorks를 닫는다.
 
 ## 4. PDF 피드백 반영 (표시한 곳만 수정)
 
@@ -153,8 +174,8 @@ python scripts/finalize.py <work> --keep-sw                  # 인쇄 + 배치 �
 - **메모 없이 원만 있으면** 원 안의 모서리가 무엇인지(`markup.py` 출력의 `faces by` = 그 모서리 양쪽 면을 만든 피처) 먼저 조사해서 설명한다. 무엇을 고칠지는 짐작하지 않는다.
 
 ```
-python scripts/revise.py start "<표시된.pdf>"     # 표시 읽기 + v(n+1) 복사본 + 수정 전 인벤토리
-python scripts/markup.py "<표시된.pdf>" --out <json>   # 고치기 전에 표시만 읽어 볼 때 (새 버전을 만들지 않음)
+python SKILL_DIR/scripts/revise.py start "<표시된.pdf>"     # 표시 읽기 + v(n+1) 복사본 + 수정 전 인벤토리
+python SKILL_DIR/scripts/markup.py "<표시된.pdf>" --out <json>   # 고치기 전에 표시만 읽어 볼 때 (새 버전을 만들지 않음)
 ```
 - 출력에는 표시(M1, M2 …)마다 메모와, 그 안에 글자가 있는 치수·주기의 (뷰, 이름)이 나온다. 원 안 모델 모서리와 그 면을 만든 피처도 나온다. 자세한 내용은 `<work>/markup.json`에 있다.
 - `<work>/revise.py`를 쓴다. 표시된 것만 다룬다.
@@ -168,18 +189,19 @@ python scripts/markup.py "<표시된.pdf>" --out <json>   # 고치기 전에 표
 - 메모가 형상 변경이면(예: "R3으로") 도면만 고치지 않는다. 모델 수정이 필요하다고 보고한다.
 
 ```
-python scripts/revise.py finish <work> [--keep-sw]   # finalize 전부(인쇄·배치·누락·CNC·파트 해시) + 전후 비교
+python SKILL_DIR/scripts/revise.py finish <work> [--keep-sw]   # finalize 전부(인쇄·배치·누락·CNC·파트 해시) + 전후 비교
+python SKILL_DIR/scripts/cycle.py <work> --script revise.py [--keep-sw]   # 수정 스크립트 실행 -> 성공했을 때만 finish
 ```
 - `CHANGED OUTSIDE MARKS`가 0이어야 한다. 0이 아니면 표시 밖이 바뀐 것이니 원인을 찾아 되돌린다.
 - `finish`가 `finalize.py`의 검사를 모두 하므로 `finalize.py`를 따로 돌리지 않는다. 요약 형식도 같다.
 
 ## 5. 문제가 생기면
 
-- 먼저 `python scripts/app.py doctor`로 환경을 점검한다(SolidWorks, 템플릿, 패키지, PDF 프린터, 남은 내 인스턴스, GitHub).
+- 먼저 `python SKILL_DIR/scripts/app.py doctor`로 환경을 점검한다(SolidWorks, 템플릿, 패키지, PDF 프린터, 남은 내 인스턴스, GitHub).
 - `references/api-notes.md`: SolidWorks API 함정과 해결법. 예: PDF는 인쇄로 만든다, 원 치수는 중심 기준으로 고정한다, 단면이 뒤집힌다, 데이텀을 치수에 붙인다.
-- 템플릿 분석이 이상하면 `python scripts/template.py info <tpl> --refresh`를 돌린다. 결과는 `~/.claude/claudedrawing/templates.json`에 캐시된다.
-- 내 SolidWorks가 남아 있으면 `python scripts/swconn.py finish`. 사용자 PID는 절대 건드리지 않는다.
-- CNC 검사는 조사 때 저장한 파트 형상(`%TEMP%/claudedrawing/_geometry/<sha256>.npz`)을 쓴다. 파트 파일이 한 바이트라도 바뀌면 자동으로 다시 읽는다. 결과가 이상하면 `python scripts/cnc_check.py <work> --no-cache`로 새로 읽어 비교한다.
+- 템플릿 분석이 이상하면 `python SKILL_DIR/scripts/template.py info <tpl> --refresh`를 돌린다. 결과는 `~/.claude/claudedrawing/templates.json`에, 배치 검사가 빼는 빈 템플릿 인쇄본은 `~/.claude/claudedrawing/_templates/`에 저장된다. 인쇄본이 없어지면 다음 분석 때 다시 만든다.
+- 내 SolidWorks가 남아 있으면 `python SKILL_DIR/scripts/swconn.py finish`. 사용자 PID는 절대 건드리지 않는다.
+- CNC 검사는 조사 때 저장한 파트 형상(`%TEMP%/claudedrawing/_geometry/<sha256>.npz`)을 쓴다. 파트 파일이 한 바이트라도 바뀌면 자동으로 다시 읽는다. 결과가 이상하면 `python SKILL_DIR/scripts/cnc_check.py <work> --no-cache`로 새로 읽어 비교한다.
 - `swconn`은 COM 호출을 빠르게 하는 두 가지를 기본으로 켠다: 내 인스턴스의 `CommandInProgress`와 돌려받은 객체의 지연 포장(`references/api-notes.md`). 도면이 이상하게 나오면 `CLAUDEDRAWING_SLOW_COM=1`을 설정하고 다시 돌려 비교한다. 빌드 스크립트에서 주석을 놓은 뒤 `GetExtent`로 크기를 재서 다시 옮기는 코드를 직접 쓸 때는 `with live(D.sw):` 안에서 한다. 밖에서는 이전 크기가 나온다.
 
 ## 6. 백그라운드 실행 (설정 화면에서 시작)
@@ -204,5 +226,5 @@ python scripts/revise.py finish <work> [--keep-sw]   # finalize 전부(인쇄·�
 4. **명령은 python과 읽기 명령만** 통과한다(`scripts/runguard.py`). `rm`, `git`, `$( )`, PowerShell 스크립트 블록 등은 막힌다. 막히면 같은 일을 하는 python 스크립트를 작업 폴더에 써서 돌린다. 하위 에이전트·웹·MCP는 쓰지 않는다.
 5. **끝나면 내 SolidWorks를 닫는다** (`--keep-sw` 없이 finalize, 또는 `swconn.py finish`). 설정 화면도 실행이 끝나면 한 번 더 확인해 닫는다.
 6. **마지막 응답은 3절 보고를 짧게** 쓴다. 설정 화면의 실행 기록에 그대로 보인다.
-7. **답을 받아 이어지는 실행**("사용자가 질문에 답했다")에서는 `survey.py`로 새 job(v n+1)을 만들고, 이전 job의 `build.py`·`views.py`·`waivers.json`을 가져와 고친다. 이전 버전 파일은 덮어쓰지 않는다. "모델 수정 필요" 답은 도면 숫자를 바꾸지 않고 보고에 남긴다(규칙 7).
+7. **답을 받아 이어지는 실행**("사용자가 질문에 답했다")에서는 `survey.py`로 새 job(v n+1)을 만들고, 이전 job의 빌드 스크립트(`build.py`와 그것이 import하는 파일)·`waivers.json`을 가져와 고친다. 가져온 코드에 저장 경로나 템플릿 캐시를 바꾸는 줄이 있으면 지운다(규칙 9). 이전 버전 파일은 덮어쓰지 않는다. "모델 수정 필요" 답은 도면 숫자를 바꾸지 않고 보고에 남긴다(규칙 7).
 8. **멈췄다가 이어지는 실행**(중지, 사용량 한도)에서는 마지막 job 폴더와 `report.json`부터 보고 남은 일을 한다. 내 SolidWorks는 닫혀 있으니 `get_sw`가 새로 띄운다.

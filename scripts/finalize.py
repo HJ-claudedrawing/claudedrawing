@@ -34,6 +34,12 @@ def run(job, keep_sw=False, boxes=False):
     rep = {"job": job["work"], "drawing": job["drawing"], "pdf": job["pdf"]}
     jobmod.verify_part(job)
     rep["part_untouched"] = True
+    why = jobmod.stale_build(job["work"])
+    if why:                                           # never print / check an older drawing as if it were this build
+        print("!! STALE DRAWING: %s.\n   Run the build again until it saves (cycle.py does build + finalize together)." % why)
+        raise SystemExit(2)
+    edits = [n for n in ("build.py", "views.py", "revise.py") if os.path.exists(os.path.join(job["work"], n))
+             and "EditTemplate" in open(os.path.join(job["work"], n), encoding="utf-8", errors="replace").read()]
     sf = os.path.join(job["work"], "survey.json")
     if not os.path.exists(sf):
         raise SystemExit("no survey.json in %s: run survey.py on the part first" % job["work"])
@@ -41,6 +47,12 @@ def run(job, keep_sw=False, boxes=False):
     log = open(logf, encoding="utf-8").read() if os.path.exists(logf) else ""
     rep["mismatch"] = log.count("MISMATCH (")
     rep["lookup_failures"] = sum(1 for s in log.splitlines() if ("not found" in s or " failed" in s or "missing" in s or " EXC " in s))
+    rf = os.path.join(job["work"], "build_records.json")
+    recs = json.load(open(rf, encoding="utf-8")) if os.path.exists(rf) else []
+    rep["unchecked_dims"] = [r.get("label") for r in recs if r.get("type") == "dim" and r.get("expect") is None]
+    rep["rule_violations"] = ["%s edits the sheet format (EditTemplate): the title block / frame is not changed by "
+                              "build scripts (SKILL.md rule 8)" % n for n in edits]
+    rep["lookup_failures"] += len(rep["unchecked_dims"]) + len(rep["rule_violations"])
     sw, pid = get_sw()
     meta = {"template": job["template"]} if job.get("template") else None
     rep["calibration"], d = pdfout.print_pdf(sw, job["drawing"], job["pdf"], extra_meta=meta, keep_open=True)
@@ -77,7 +89,12 @@ def summary(rep):
     cov = rep["coverage"]
     L = ["drawing : %s" % rep["drawing"], "pdf     : %s" % rep["pdf"],
          "part untouched: %s" % rep["part_untouched"],
-         "dimension MISMATCH: %d   lookup failures: %d" % (rep["mismatch"], rep["lookup_failures"]),
+         "dimension MISMATCH: %d   lookup failures: %d" % (rep["mismatch"], rep["lookup_failures"])]
+    if rep.get("unchecked_dims"):
+        L.append("   of which dims without expect= (value not checked): %s" % ", ".join(map(str, rep["unchecked_dims"][:12])))
+    for v in rep.get("rule_violations") or []:
+        L.append("   of which RULE: %s" % v)
+    L += [
          "layout issues: %d%s" % (len(rep["layout_issues"]), "  (see issues.png / issues_<sheet>.png in the job dir)"
                                   if rep["layout_issues"] else ""),
          "coverage missing: %d" % cov["missing_total"]]
